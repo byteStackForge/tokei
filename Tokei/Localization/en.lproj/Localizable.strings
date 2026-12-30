@@ -188,7 +188,6 @@
 "千亿先生" = "100B Club";
 "千问办公" = "QwenWork";
 "千问办公额度查询" = "QwenWork quota lookup";
-"升级 %@" = "Upgrade %@";
 "升级到 %@" = "Upgrade to %@";
 "单日 %@ token" = "%@ tokens in one day";
 "单日 %@ 个项目" = "%@ projects in one day";
@@ -1219,3 +1218,6 @@
 "自动更新" = "Automatic Updates";
 "开启后，后台检查发现新版本会自动下载、校验、安装并重启；关闭时仅提示。" = "When enabled, background checks automatically download, verify, install, and relaunch new versions. When disabled, you are only notified.";
 "更多" = "More";
+"取消更新" = "Cancel Update";
+"点击“升级”后下载并安装" = "Click Upgrade to download and install";
+"点击升级到 %@" = "Click to upgrade to %@";

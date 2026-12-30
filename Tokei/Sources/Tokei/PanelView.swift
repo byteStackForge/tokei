@@ -108,21 +108,25 @@ private struct UpdatePill: View {
                 }
             }
             .buttonStyle(.plain)
-            .tip(L("升级 %@", tag))
+            .tip(L("点击升级到 %@", tag))
         case .downloading(let p):
-            ZStack {
-                Circle()
-                    .stroke(Color.primary.opacity(0.1), lineWidth: 2)
-                    .frame(width: 26, height: 26)
-                Circle()
-                    .trim(from: 0, to: p)
-                    .stroke(Color.cyan, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .frame(width: 26, height: 26)
-                    .rotationEffect(.degrees(-90))
-                Text("\(Int(p * 100))")
-                    .font(.system(size: Theme.fontSize(7), weight: .bold, design: .monospaced))
-                    .foregroundStyle(Theme.tSecondary)
+            Button { updater.cancelDownload() } label: {
+                ZStack {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.1), lineWidth: 2)
+                        .frame(width: 26, height: 26)
+                    Circle()
+                        .trim(from: 0, to: p)
+                        .stroke(Color.cyan, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .frame(width: 26, height: 26)
+                        .rotationEffect(.degrees(-90))
+                    Text("\(Int(p * 100))")
+                        .font(.system(size: Theme.fontSize(7), weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.tSecondary)
+                }
             }
+            .buttonStyle(.plain)
+            .tip(L("取消更新"))
         case .installing:
             ZStack {
                 Circle()
@@ -4044,6 +4048,11 @@ struct PanelView: View {
                             Label(L("下载中 %@%%", Int(progress * 100)), systemImage: "arrow.down.circle")
                         }
                         .disabled(true)
+                        Button {
+                            updater.cancelDownload()
+                        } label: {
+                            Label(L("取消更新"), systemImage: "xmark.circle")
+                        }
                     case .installing:
                         Button {} label: {
                             Label(L("正在安装"), systemImage: "arrow.down.circle")
@@ -4824,13 +4833,23 @@ struct PanelView: View {
                             .font(.system(size: Theme.fontSize(9), weight: .medium))
                             .foregroundStyle(.green)
                     case .available(let tag, _, _):
-                        settingsActionButton(icon: "arrow.down.circle.fill", title: L("升级到 %@", tag)) {
-                            updater.performUpdate()
+                        VStack(alignment: .trailing, spacing: 4) {
+                            settingsActionButton(icon: "arrow.down.circle.fill", title: L("升级到 %@", tag)) {
+                                updater.performUpdate()
+                            }
+                            Text(L("点击“升级”后下载并安装"))
+                                .font(.system(size: Theme.fontSize(8)))
+                                .foregroundStyle(Theme.tTertiary)
                         }
                     case .downloading(let progress):
-                        Text(L("下载中 %@%%", Int(progress * 100)))
-                            .font(.system(size: Theme.fontSize(9), weight: .medium, design: .monospaced))
-                            .foregroundStyle(Theme.tSecondary)
+                        HStack(spacing: 7) {
+                            Text(L("下载中 %@%%", Int(progress * 100)))
+                                .font(.system(size: Theme.fontSize(9), weight: .medium, design: .monospaced))
+                                .foregroundStyle(Theme.tSecondary)
+                            settingsActionButton(icon: "xmark.circle", title: L("取消更新")) {
+                                updater.cancelDownload()
+                            }
+                        }
                     case .installing:
                         HStack(spacing: 5) {
                             ProgressView().controlSize(.small)
@@ -6041,10 +6060,16 @@ struct PanelView: View {
                 headerUpdateButton(L("升级到 %@", tag), icon: "arrow.down.circle.fill", tint: .cyan) {
                     updater.performUpdate()
                 }
+                .tip(L("点击“升级”后下载并安装"))
             case .downloading(let progress):
-                Text(L("下载中 %@%%", Int(progress * 100)))
-                    .font(.system(size: Theme.fontSize(9), weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Theme.tSecondary)
+                HStack(spacing: 5) {
+                    Text(L("下载中 %@%%", Int(progress * 100)))
+                        .font(.system(size: Theme.fontSize(9), weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.tSecondary)
+                    headerUpdateButton(L("取消"), icon: "xmark.circle", tint: Theme.tSecondary) {
+                        updater.cancelDownload()
+                    }
+                }
             case .installing:
                 HStack(spacing: 4) {
                     ProgressView().controlSize(.mini)

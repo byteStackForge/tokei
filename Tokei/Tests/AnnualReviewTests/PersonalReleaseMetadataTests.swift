@@ -58,4 +58,14 @@ final class PersonalReleaseMetadataTests: XCTestCase {
             enabled: false
         ))
     }
+
+    func testCancelDownloadWithoutPendingReleaseReturnsIdle() {
+        let updater = Updater()
+        updater.state = .downloading(0.5)
+        updater.cancelDownload()
+        XCTAssertEqual(updater.state, .idle)
+
+        updater.cancelDownload()
+        XCTAssertEqual(updater.state, .idle)
+    }
 }

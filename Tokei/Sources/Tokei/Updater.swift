@@ -251,6 +251,19 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         startNextDownload()
     }
 
+    func cancelDownload() {
+        guard case .downloading = state else { return }
+        downloadTask?.cancel()
+        downloadTask = nil
+        expectedSHA256 = nil
+        downloadCandidates = []
+        if let release = availableRelease {
+            state = .available(release.tag, release.downloadURL, release.sha256)
+        } else {
+            state = .idle
+        }
+    }
+
     private func startNextDownload() {
         guard !downloadCandidates.isEmpty else {
             failDownload(L("网络不可用"))
@@ -268,6 +281,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
+        guard downloadTask.taskIdentifier == self.downloadTask?.taskIdentifier else { return }
         let progress = totalBytesExpectedToWrite > 0
             ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
             : 0
@@ -276,6 +290,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
+        guard downloadTask.taskIdentifier == self.downloadTask?.taskIdentifier else { return }
         guard let finalURL = downloadTask.response?.url,
               UpdateSecurity.isAllowedDownloadResponseURL(finalURL) else {
             failDownload(L("更新地址不受信任"))

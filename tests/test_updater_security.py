@@ -104,6 +104,8 @@ class UpdaterSecurityTests(unittest.TestCase):
         self.assertIn('updater.performUpdate()', section)
         self.assertIn('case .downloading(let progress):', section)
         self.assertIn('Text(L("下载中 %@%%", Int(progress * 100)))', section)
+        self.assertIn('updater.cancelDownload()', section)
+        self.assertIn('Text(L("点击“升级”后下载并安装"))', section)
         self.assertIn('case .installing:', section)
         self.assertIn('Text(L("正在安装"))', section)
         self.assertIn('case .failed(let message):', section)
