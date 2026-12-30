@@ -1214,3 +1214,5 @@
 "适中" = "Medium";
 "重新启动" = "Relaunch";
 "启动时自动检查，GitHub 优先，Gitee 兜底" = "Checks at launch, using GitHub first with Gitee fallback";
+"高亮文字颜色" = "Highlight text color";
+"作用于大数字、费用和彩色指标；图标与图表保持原配色。" = "Applies to large numbers, costs, and colored metrics. Icons and charts keep their original colors.";

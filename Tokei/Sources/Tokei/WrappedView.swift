@@ -126,8 +126,14 @@ struct WrappedView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(Fmt.human(d.total_tokens))
                     .font(.system(size: Theme.fontSize(32), weight: .heavy, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [Theme.claude, Theme.gemini],
-                                                    startPoint: .leading, endPoint: .trailing))
+                    .panelAccentTextStyle(
+                        AnyShapeStyle(LinearGradient(
+                            colors: [Theme.claude, Theme.gemini],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )),
+                        color: Theme.claude
+                    )
                     .contentTransition(.numericText())
                 Text("tokens").font(.system(size: Theme.fontSize(10.5))).foregroundStyle(Theme.tTertiary)
             }
@@ -215,24 +221,25 @@ struct WrappedView: View {
               subvalue: String? = nil, secondary: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.system(size: Theme.fontSize(9), weight: .medium))
-                .foregroundStyle(tint.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.8)
+                .panelAccentTextColor(tint.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing: 3) {
                 if let icon {
-                    Image(systemName: icon).font(.system(size: Theme.fontSize(10), weight: .bold)).foregroundStyle(tint)
+                    Image(systemName: icon).font(.system(size: Theme.fontSize(10), weight: .bold))
+                        .panelAccentTextColor(tint)
                 }
                 Text(value).font(.system(size: Theme.fontSize(12.5), weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.tPrimary).lineLimit(1).minimumScaleFactor(0.6)
+                    .panelAccentTextColor(Theme.tPrimary).lineLimit(1).minimumScaleFactor(0.6)
             }
             if let subvalue {
                 Text(subvalue)
                     .font(.system(size: Theme.fontSize(10.5), weight: .semibold, design: .rounded))
-                    .foregroundStyle(tint)
+                    .panelAccentTextColor(tint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             if let secondary {
                 Text(secondary).font(.system(size: Theme.fontSize(9.5), weight: .medium, design: .rounded))
-                    .foregroundStyle(Theme.tSecondary).lineLimit(2).minimumScaleFactor(0.8)
+                    .panelAccentTextColor(Theme.tSecondary).lineLimit(2).minimumScaleFactor(0.8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -266,7 +273,7 @@ struct WrappedView: View {
                 Text(L("成就")).font(.system(size: Theme.fontSize(13), weight: .bold)).foregroundStyle(Theme.tPrimary)
                 Text("\(badges.count)")
                     .font(.system(size: Theme.fontSize(9.5), weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.claude)
+                    .panelAccentTextColor(Theme.claude)
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Capsule().fill(Theme.claude.opacity(0.14)))
                 Spacer()

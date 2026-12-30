@@ -10,6 +10,30 @@ final class PanelAppearanceAndSpaceTests: XCTestCase {
         XCTAssertEqual(TokeiAppearance.dark.colorScheme, .dark)
     }
 
+    func testPanelAccentTextColorResolutionAndPersistence() throws {
+        let suiteName = "PanelAccentTextColorTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertEqual(PanelAccentTextColorMode.persisted(in: defaults), .styleDefault)
+        XCTAssertEqual(PanelAccentTextColorMode.persistedCustomHex(in: defaults), "#FFFFFF")
+        for mode in PanelAccentTextColorMode.allCases {
+            XCTAssertEqual(mode.menuBarEquivalent.rawValue, mode.rawValue)
+        }
+
+        defaults.set(PanelAccentTextColorMode.black.rawValue, forKey: PanelAccentTextColorMode.defaultsKey)
+        XCTAssertEqual(PanelAccentTextColorMode.persisted(in: defaults), .black)
+
+        let custom = PanelAccentTextColorMode.custom.resolvedColor(
+            default: .red,
+            customHex: "#336699"
+        )
+        let components = try XCTUnwrap(NSColor(custom).usingColorSpace(.sRGB))
+        XCTAssertEqual(components.redComponent, 0x33 / 255.0, accuracy: 0.001)
+        XCTAssertEqual(components.greenComponent, 0x66 / 255.0, accuracy: 0.001)
+        XCTAssertEqual(components.blueComponent, 0x99 / 255.0, accuracy: 0.001)
+    }
+
     func testPanelBackgroundStyleReduceTransparencyForcesSolid() {
         XCTAssertEqual(
             PanelBackgroundStyle.renderStyle(for: .liquidGlass, reduceTransparency: true),

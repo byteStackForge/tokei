@@ -353,6 +353,8 @@ struct PanelView: View {
     @AppStorage(PanelTextWeight.boldTextDefaultsKey) private var panelBoldTextEnabled = true
     @AppStorage(PanelTextWeight.boldAllTextDefaultsKey) private var panelBoldAllTextEnabled = false
     @AppStorage(PanelTextWeight.allTextWeightDefaultsKey) private var panelAllTextWeightRaw = PanelTextWeight.defaultWeight.rawValue
+    @AppStorage(PanelAccentTextColorMode.defaultsKey) private var panelAccentTextColorMode = PanelAccentTextColorMode.styleDefault.rawValue
+    @AppStorage(PanelAccentTextColorMode.customHexDefaultsKey) private var panelAccentTextCustomHex = PanelAccentTextColorMode.defaultCustomHex
     @State private var cardSearchQuery = ""
     @State private var showOnlyEnabledCards = false
     @ObservedObject private var exchangeRate = ExchangeRateStore.shared
@@ -4467,6 +4469,57 @@ struct PanelView: View {
                 .controlSize(.small)
                 .frame(width: settingsMenuPickerWidth)
             }
+            settingsStackedValue(L("高亮文字颜色")) {
+                Picker(L("高亮文字颜色"), selection: $panelAccentTextColorMode) {
+                    ForEach(PanelAccentTextColorMode.allCases) { mode in
+                        Text(mode.label).tag(mode.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: settingsMenuPickerWidth)
+            }
+            if panelAccentTextColorMode == PanelAccentTextColorMode.custom.rawValue {
+                HStack(spacing: 8) {
+                    Text(L("自定义颜色"))
+                        .font(.system(size: Theme.fontSize(10)))
+                        .foregroundStyle(Theme.tSecondary)
+                    Spacer(minLength: 4)
+                    Text(panelAccentTextCustomHex.uppercased())
+                        .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                        .foregroundStyle(Theme.tTertiary)
+                    ColorPicker(
+                        "",
+                        selection: Binding(
+                            get: {
+                                Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: panelAccentTextCustomHex) ?? .white)
+                            },
+                            set: { next in
+                                panelAccentTextCustomHex = MenuBarTextColorMode.hexString(from: NSColor(next))
+                            }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                )
+                .onAppear {
+                    guard scrollable else { return }
+                    TokeiMenuPanel.configureColorPanel()
+                }
+            }
+            Text(L("作用于大数字、费用和彩色指标；图标与图表保持原配色。"))
+                .font(.system(size: Theme.fontSize(10.5)))
+                .foregroundStyle(Theme.tTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
+                .padding(.top, -2)
             settingsToggleRow(L("文字加粗"), isOn: $panelBoldTextEnabled)
             settingsToggleRow(L("全局加粗"), isOn: $panelBoldAllTextEnabled)
             if panelBoldAllTextEnabled {

@@ -578,7 +578,7 @@ struct StatBar: View {
                 }
                 .font(.system(size: Theme.fontSize(11), design: .monospaced))
                 .panelTitleWeight()
-                .foregroundStyle(Theme.tSecondary)
+                .panelAccentTextColor(Theme.tSecondary)
             }
             GeometryReader { geo in
                 let ratio = maxTokens > 0 ? (Double(tokens) / maxTokens).squareRoot() : 0
@@ -620,7 +620,7 @@ struct MetricCell: View {
                 Text(value)
                     .font(.system(size: Theme.fontSize(13), design: .monospaced))
                     .panelTitleWeight()
-                    .foregroundStyle(Theme.tPrimary)
+                    .panelAccentTextColor(Theme.tPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
             }
@@ -653,7 +653,7 @@ struct RingMetricCell: View {
                 Text("\(Int(value.rounded()))%")
                     .font(.system(size: Theme.fontSize(13), design: .monospaced))
                     .panelTitleWeight()
-                    .foregroundStyle(Theme.tPrimary)
+                    .panelAccentTextColor(Theme.tPrimary)
             }
             Spacer(minLength: 0)
         }
@@ -671,7 +671,7 @@ struct CostHeadline: View {
             Text(value)
                 .font(.system(size: Theme.fontSize(24), design: .rounded))
                 .panelTitleWeight()
-                .foregroundStyle(Theme.tPrimary)
+                .panelAccentTextColor(Theme.tPrimary)
                 .contentTransition(.numericText())
             Text(caption)
                 .font(.system(size: Theme.fontSize(10.5)))

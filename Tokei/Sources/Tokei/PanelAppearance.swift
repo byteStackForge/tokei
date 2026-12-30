@@ -144,6 +144,89 @@ enum PanelTextWeight: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum PanelAccentTextColorMode: String, CaseIterable, Identifiable, Sendable {
+    case styleDefault
+    case system
+    case white
+    case black
+    case custom
+
+    static let defaultsKey = "panelAccentTextColorMode"
+    static let customHexDefaultsKey = "panelAccentTextCustomColorHex"
+    static let defaultCustomHex = "#FFFFFF"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .styleDefault: return L("随样式")
+        case .system: return L("随系统")
+        case .white: return L("纯白")
+        case .black: return L("纯黑")
+        case .custom: return L("自定义")
+        }
+    }
+
+    var menuBarEquivalent: MenuBarTextColorMode {
+        MenuBarTextColorMode(rawValue: rawValue) ?? .styleDefault
+    }
+
+    static func persisted(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .styleDefault
+    }
+
+    static func persistedCustomHex(in defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: customHexDefaultsKey) ?? defaultCustomHex
+    }
+
+    func resolvedColor(default defaultColor: Color, customHex: String) -> Color {
+        guard self != .styleDefault else { return defaultColor }
+        return MenuBarTextColorMode.resolvedSwiftUIColor(
+            defaultColor: defaultColor,
+            mode: menuBarEquivalent,
+            customHex: customHex
+        )
+    }
+}
+
+private struct PanelAccentTextColorModifier: ViewModifier {
+    let defaultColor: Color
+    @AppStorage(PanelAccentTextColorMode.defaultsKey) private var modeRaw = PanelAccentTextColorMode.styleDefault.rawValue
+    @AppStorage(PanelAccentTextColorMode.customHexDefaultsKey) private var customHex = PanelAccentTextColorMode.defaultCustomHex
+
+    func body(content: Content) -> some View {
+        let mode = PanelAccentTextColorMode(rawValue: modeRaw) ?? .styleDefault
+        content.foregroundStyle(mode.resolvedColor(default: defaultColor, customHex: customHex))
+    }
+}
+
+private struct PanelAccentTextStyleModifier: ViewModifier {
+    let defaultStyle: AnyShapeStyle
+    let defaultColor: Color
+    @AppStorage(PanelAccentTextColorMode.defaultsKey) private var modeRaw = PanelAccentTextColorMode.styleDefault.rawValue
+    @AppStorage(PanelAccentTextColorMode.customHexDefaultsKey) private var customHex = PanelAccentTextColorMode.defaultCustomHex
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let mode = PanelAccentTextColorMode(rawValue: modeRaw) ?? .styleDefault
+        if mode == .styleDefault {
+            content.foregroundStyle(defaultStyle)
+        } else {
+            content.foregroundStyle(mode.resolvedColor(default: defaultColor, customHex: customHex))
+        }
+    }
+}
+
+extension View {
+    func panelAccentTextColor(_ defaultColor: Color) -> some View {
+        modifier(PanelAccentTextColorModifier(defaultColor: defaultColor))
+    }
+
+    func panelAccentTextStyle(_ defaultStyle: AnyShapeStyle, color defaultColor: Color) -> some View {
+        modifier(PanelAccentTextStyleModifier(defaultStyle: defaultStyle, defaultColor: defaultColor))
+    }
+}
+
 /// Top-level category tabs inside the redesigned macOS Settings page.
 enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case appearance
