@@ -104,7 +104,7 @@ private struct UpdatePill: View {
                     }
                     Image(systemName: "arrow.up")
                         .font(.system(size: Theme.fontSize(10), weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.tPrimary)
                 }
             }
             .buttonStyle(.plain)
@@ -158,7 +158,6 @@ struct PanelView: View {
     private let measuring: Bool
     private let gridMeasurementCeiling: CGFloat?
     private let cardPrefixProbe: CardGridPrefixProbe?
-    private let measuringSettingsColumn: SettingsColumn?
     @State private var sel: RangeKey
     @State private var customDates = false
     @State private var claudeModelsOpen = false
@@ -201,8 +200,8 @@ struct PanelView: View {
     static var initialMode: PanelMode = .cards
     /// 离屏截图（--expand-models）时把按模型列表全部展开，方便检查明细行。
     static var expandModelsForShot = false
-    @State private var mode: PanelMode
-    @StateObject private var projectTrail = ProjectTrailStore()
+    private let fixedMode: PanelMode?
+    private var projectTrail: ProjectTrailStore { store.projectTrail }
     enum PanelMode: String { case cards, quotaHistory, dashboard, projects, settings }
     private let onOpenReview: ((Int) -> Void)?
     @AppStorage(WrappedStory.dismissedYearKey) private var storyBannerDismissedYear = 0
@@ -211,7 +210,7 @@ struct PanelView: View {
     init(store: Store, layout: PanelLayoutContext = PanelLayoutContext(), scrollable: Bool = true,
          measuring range: RangeKey? = nil, mode: PanelMode? = nil,
          gridMeasurementCeiling: CGFloat? = nil, cardPrefixProbe: CardGridPrefixProbe? = nil,
-         settingsColumn: SettingsColumn? = nil, initialRange: RangeKey = .today,
+         initialRange: RangeKey = .today,
          onOpenReview: ((Int) -> Void)? = nil) {
         self.onOpenReview = onOpenReview
         self.store = store
@@ -220,9 +219,29 @@ struct PanelView: View {
         measuring = range != nil
         self.cardPrefixProbe = range == nil ? nil : cardPrefixProbe
         self.gridMeasurementCeiling = range == nil ? nil : gridMeasurementCeiling
-        measuringSettingsColumn = range == nil ? nil : settingsColumn
         _sel = State(initialValue: range ?? initialRange)
-        _mode = State(initialValue: mode ?? Self.initialMode)
+        fixedMode = scrollable ? mode : (mode ?? Self.initialMode)
+    }
+
+    private var mode: PanelMode {
+        if let fixedMode { return fixedMode }
+        return PanelMode(rawValue: layout.page) ?? Self.initialMode
+    }
+
+    private func selectMode(_ next: PanelMode, animated: Bool = true, duration: Double = 0.35) {
+        guard next != mode else { return }
+        customDates = false
+        if scrollable {
+            PanelLandingPage.saveLastVisited(next.rawValue)
+        }
+        let apply = {
+            layout.pageDidChange(next.rawValue, width: pageWidth(for: next))
+        }
+        if animated {
+            withAnimation(.easeInOut(duration: duration)) { apply() }
+        } else {
+            apply()
+        }
     }
 
     private enum ToolCardPresentation: Equatable {
@@ -322,6 +341,75 @@ struct PanelView: View {
     @AppStorage(MenuBarQuotaSource.antigravityArgonWeek.defaultsKey) private var menuBarQuotaAntigravityArgonWeek = false
     @State private var copyFeedback = false
     @State private var copiedToolID: String?
+    @AppStorage(TokeiAppearance.defaultsKey) private var panelAppearanceRaw = TokeiAppearance.system.rawValue
+    @AppStorage(PanelBackgroundStyle.defaultsKey) private var panelBackgroundStyleRaw = PanelBackgroundStyle.systemDefault.rawValue
+    @AppStorage(LiquidGlassPreset.defaultsKey) private var panelGlassPresetRaw = LiquidGlassPreset.system.rawValue
+    @AppStorage(LiquidGlassLayout.defaultsKey) private var panelGlassLayoutRaw = LiquidGlassLayout.unified.rawValue
+    @AppStorage(LiquidGlassPreset.translucencyDefaultsKey) private var panelGlassTranslucency = LiquidGlassAppearance.defaultCustomTranslucency
+    @AppStorage(LiquidGlassPreset.accentTintDefaultsKey) private var panelGlassAccentTint = false
+    @AppStorage(CurrencyDisplayMode.defaultsKey) private var currencyModeRaw = CurrencyDisplayMode.usdAndCny.rawValue
+    @AppStorage(PanelOpenPageMode.defaultsKey) private var panelOpenPageModeRaw = PanelOpenPageMode.lastVisited.rawValue
+    @AppStorage(PanelLandingPage.fixedDefaultsKey) private var panelFixedOpenPageRaw = PanelLandingPage.cards.rawValue
+    @AppStorage(PanelTextWeight.boldTextDefaultsKey) private var panelBoldTextEnabled = true
+    @AppStorage(PanelTextWeight.boldAllTextDefaultsKey) private var panelBoldAllTextEnabled = false
+    @AppStorage(PanelTextWeight.allTextWeightDefaultsKey) private var panelAllTextWeightRaw = PanelTextWeight.defaultWeight.rawValue
+    @State private var cardSearchQuery = ""
+    @State private var showOnlyEnabledCards = false
+    @ObservedObject private var exchangeRate = ExchangeRateStore.shared
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var activeSettingsTab: SettingsTab {
+        SettingsTab(rawValue: layout.settingsTab) ?? .appearance
+    }
+
+    private var selectedAllTextWeight: PanelTextWeight {
+        PanelTextWeight(rawValue: panelAllTextWeightRaw) ?? PanelTextWeight.defaultWeight
+    }
+
+    private var effectiveAllTextWeight: PanelTextWeight? {
+        panelBoldAllTextEnabled ? selectedAllTextWeight : nil
+    }
+
+    private var selectedAppearance: TokeiAppearance {
+        TokeiAppearance(rawValue: panelAppearanceRaw) ?? .system
+    }
+
+    private var selectedBackgroundStyle: PanelBackgroundStyle {
+        PanelBackgroundStyle.resolved(PanelBackgroundStyle(rawValue: panelBackgroundStyleRaw))
+    }
+
+    private var effectiveBackgroundStyle: PanelBackgroundStyle {
+        PanelBackgroundStyle.renderStyle(for: selectedBackgroundStyle, reduceTransparency: reduceTransparency)
+    }
+
+    private var selectedGlassPreset: LiquidGlassPreset {
+        LiquidGlassPreset(rawValue: panelGlassPresetRaw) ?? .system
+    }
+
+    private var selectedGlassLayout: LiquidGlassLayout {
+        LiquidGlassLayout(rawValue: panelGlassLayoutRaw) ?? .unified
+    }
+
+    private var resolvedGlassTranslucency: Double {
+        LiquidGlassAppearance.resolvedTranslucency(
+            preset: selectedGlassPreset,
+            customTranslucency: panelGlassTranslucency
+        )
+    }
+
+    private var resolvedLiquidGlassAppearance: LiquidGlassAppearance {
+        LiquidGlassAppearance(
+            translucency: resolvedGlassTranslucency,
+            usesAccentTint: panelGlassAccentTint,
+            layout: selectedGlassLayout
+        )
+    }
+
+    private var floatingGlassAppearance: LiquidGlassAppearance? {
+        guard effectiveBackgroundStyle == .liquidGlass,
+              selectedGlassLayout == .floatingCards else { return nil }
+        return resolvedLiquidGlassAppearance
+    }
 
     private var toolVisibility: UsageToolVisibility {
         UsageToolVisibility(
@@ -359,19 +447,20 @@ struct PanelView: View {
     private var hasMultipleDevices: Bool { store.syncEnabled && !store.peers.isEmpty }
     private var useWide: Bool { visibleCount > 2 }
     private var panelWidth: CGFloat { useWide ? 640 : Theme.panelWidth }
-    private var settingsPanelWidth: CGFloat { 640 }
-    private var settingsColumnWidth: CGFloat {
-        (settingsPanelWidth - Theme.outerPad * 2 - 11) / 2
-    }
-    private var settingsMenuPickerWidth: CGFloat { settingsColumnWidth - 40 }
+    private var settingsPanelWidth: CGFloat { 580 }
+    private var settingsMenuPickerWidth: CGFloat { settingsPanelWidth - Theme.outerPad * 2 - 52 }
 
     private var maxPanelHeight: CGFloat {
         layout.contentSize.height
     }
 
+    static func projectPanelTargetHeight(projectCount: Int?) -> CGFloat {
+        let visibleRows = min(projectCount ?? 5, 7)
+        return min(720, max(360, 150 + CGFloat(visibleRows) * 84))
+    }
+
     private var projectPanelHeight: CGFloat {
-        let visibleRows = min(projectTrail.index?.count ?? 5, 7)
-        return min(maxPanelHeight, min(720, max(360, 150 + CGFloat(visibleRows) * 84)))
+        min(maxPanelHeight, Self.projectPanelTargetHeight(projectCount: projectTrail.index?.count))
     }
 
     private var debugSummary: String {
@@ -386,7 +475,8 @@ struct PanelView: View {
     /// 每一页要多宽。首页随卡片数在窄版（322）与宽版之间变，其余页面有自己的下限。
     private func pageWidth(for mode: PanelMode) -> CGFloat {
         switch mode {
-        case .settings, .quotaHistory: return settingsPanelWidth
+        case .settings: return settingsPanelWidth
+        case .quotaHistory: return 640
         case .cards: return panelWidth
         case .dashboard, .projects: return max(panelWidth, 420)
         }
@@ -443,8 +533,12 @@ struct PanelView: View {
             if scrollable {
                 if mode == .projects {
                     projectPanelContent
-                        .frame(width: w, height: projectPanelHeight)
-                        .environment(\.colorScheme, .dark)
+                        .frame(width: w, height: maxPanelHeight)
+                        .environment(\.panelSurfaceStyle, effectiveBackgroundStyle)
+                        .environment(\.panelFloatingGlassAppearance, floatingGlassAppearance)
+                        .environment(\.panelBoldTextEnabled, panelBoldTextEnabled)
+                        .environment(\.panelAllTextWeight, effectiveAllTextWeight)
+                        .fontWeight(effectiveAllTextWeight?.fontWeight)
                         .id(appLanguage)
                 } else {
                     // 换语言时整棵内容树重建：各页面是独立视图，输入不变时不会自己重算文案。
@@ -456,15 +550,29 @@ struct PanelView: View {
                     }
                         .frame(width: w)
                         .frame(maxHeight: maxPanelHeight)
-                        .environment(\.colorScheme, .dark)
+                        .environment(\.panelSurfaceStyle, effectiveBackgroundStyle)
+                        .environment(\.panelFloatingGlassAppearance, floatingGlassAppearance)
+                        .environment(\.panelBoldTextEnabled, panelBoldTextEnabled)
+                        .environment(\.panelAllTextWeight, effectiveAllTextWeight)
+                        .fontWeight(effectiveAllTextWeight?.fontWeight)
                 }
             } else {
-                panelContent
-                    .id(appLanguage)
-                    .frame(width: w, alignment: .top)
-                    // 量自然高度时不要让页脚 Spacer 和卡片撑满探针的高度提案。
-                    .fixedSize(horizontal: false, vertical: true)
-                    .environment(\.colorScheme, .dark)
+                if mode == .projects && measuring && !OffscreenRender.suppressTips {
+                    Color.clear
+                        .frame(width: w, height: Self.projectPanelTargetHeight(projectCount: projectTrail.index?.count))
+                } else {
+                    panelContent
+                        .id(appLanguage)
+                        .frame(width: w, alignment: .top)
+                        // 量自然高度时不要让页脚 Spacer 和卡片撑满探针的高度提案。
+                        .fixedSize(horizontal: false, vertical: true)
+                        .modifier(OffscreenAppearanceModifier(appearance: selectedAppearance))
+                        .environment(\.panelSurfaceStyle, effectiveBackgroundStyle)
+                        .environment(\.panelFloatingGlassAppearance, floatingGlassAppearance)
+                        .environment(\.panelBoldTextEnabled, panelBoldTextEnabled)
+                        .environment(\.panelAllTextWeight, effectiveAllTextWeight)
+                        .fontWeight(effectiveAllTextWeight?.fontWeight)
+                }
             }
         }
         .frame(
@@ -473,52 +581,87 @@ struct PanelView: View {
             alignment: .top
         )
         .background {
-            if scrollable {
-                // Leave the top edge on the native popover material, shared with
-                // its arrow, then blend into the existing tinted panel background.
-                Theme.bg
-                    .background(VisualEffect())
-                    .mask(alignment: .top) {
-                        VStack(spacing: 0) {
-                            LinearGradient(colors: [.clear, .black],
-                                           startPoint: .top, endPoint: .bottom)
-                                .frame(height: 24)
-                            Color.black
-                        }
-                    }
-            } else if OffscreenRender.suppressTips {
-                // ImageRenderer cannot draw an AppKit visual effect view.
-                Theme.bg
-            } else if !measuring {
-                Theme.bg.background(VisualEffect())
-            }
+            PanelBackdropView(
+                style: effectiveBackgroundStyle,
+                glassAppearance: resolvedLiquidGlassAppearance,
+                scrollable: scrollable,
+                measuring: measuring
+            )
+            .modifier(OffscreenAppearanceModifier(appearance: selectedAppearance))
         }
         .modifier(CodexRateOverlay(presenter: tierPresenter,
                                    models: store.usage?.codex.ranges.get(sel).models ?? [],
                                    visible: scrollable && store.popoverVisible && showCodex && mode == .cards,
                                    range: sel))
-        // 换到宽度不同的页面时，由 App 按新页面重新摆放弹窗（issue #105）。
-        .onChange(of: mode) { next in
+        .onChange(of: layout.page) { _ in
+            guard scrollable else { return }
             customDates = false
-            layout.pageDidChange(next.rawValue, width: pageWidth(for: next))
+        }
+        .onChange(of: layout.openGeneration) { _ in
+            guard scrollable, PanelOpenPageMode.current == .fixed else { return }
+            customDates = false
+        }
+        .onReceive(store.projectTrail.$index.dropFirst()) { _ in
+            guard scrollable, mode == .projects else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: panelBackgroundStyleRaw) { _ in
+            NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
+            guard scrollable, mode == .settings else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: panelGlassLayoutRaw) { _ in
+            NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
+            guard scrollable else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: panelGlassPresetRaw) { _ in
+            NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
+        }
+        .onChange(of: panelGlassTranslucency) { _ in
+            NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
+        }
+        .onChange(of: panelGlassAccentTint) { _ in
+            NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
+        }
+        .onChange(of: panelFontSize) { _ in
+            guard scrollable else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: panelBoldAllTextEnabled) { _ in
+            guard scrollable, mode == .settings else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: panelOpenPageModeRaw) { _ in
+            guard scrollable, mode == .settings else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: showOnlyEnabledCards) { _ in
+            guard scrollable, mode == .settings, activeSettingsTab == .cards else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: cardSearchQuery) { _ in
+            guard scrollable, mode == .settings, activeSettingsTab == .cards else { return }
+            layout.requestRefit()
         }
     }
 
     private var projectPanelContent: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            header
+        VStack(alignment: .leading, spacing: 14) {
+            header.floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 10)
             ScrollView(.vertical, showsIndicators: true) {
                 ProjectTrailView(store: projectTrail, measuring: measuring)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 14)
             }
-            footer
+            footer.floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 9)
         }
         .padding(Theme.outerPad)
     }
 
     private var panelContent: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            header
+        VStack(alignment: .leading, spacing: 14) {
+            header.floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 10)
             if customDates, let usage = store.usage {
                 DateRangeUsageView(labels: ledgerLabels(for: usage), updated: store.lastUpdated) { customDates = false }
             } else if mode == .quotaHistory {
@@ -552,7 +695,7 @@ struct PanelView: View {
             // 内容长时它高度为 0，页脚照旧跟在内容末尾。量尺寸时不撑，不影响自然高度。
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                footer
+                footer.floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 9)
             }
         }
         .padding(Theme.outerPad)
@@ -574,11 +717,14 @@ struct PanelView: View {
                 Image(systemName: "calendar")
                 if useWide { Text(L("自定义日期")) }
             }
-            .font(.system(size: Theme.fontSize(11), weight: .medium))
-            .padding(7)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .font(.system(size: Theme.fontSize(11.5)))
+            .panelBodyWeight()
+            .foregroundStyle(Theme.tSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.panelHover)
         .accessibilityLabel(L("自定义日期"))
         .tip(L("自定义日期"))
     }
@@ -593,7 +739,7 @@ struct PanelView: View {
         let showsTimer = !compact || !scope || mode != .cards
         return HStack(spacing: compact ? 5 : 9) {
             Button {
-                if mode != .cards { withAnimation(.easeInOut(duration: 0.35)) { mode = .cards } }
+                selectMode(.cards)
             } label: {
                 HStack(spacing: 9) {
                     if showsTimer {
@@ -603,9 +749,10 @@ struct PanelView: View {
                             .overlay { BrandDecoration() }
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Tokei")
-                            .font(.system(size: Theme.fontSize(15), weight: .bold, design: .rounded))
-                            .tracking(0.5)
+                        Text(AppMetadata.displayName)
+                            .font(.system(size: Theme.fontSize(16), design: .rounded))
+                            .panelTitleWeight()
+                            .tracking(0.3)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .overlay {
@@ -616,7 +763,8 @@ struct PanelView: View {
                             updateStamp
                         } else {
                             Text(L("知度 · AI 用量"))
-                                .font(.system(size: Theme.fontSize(9)))
+                                .font(.system(size: Theme.fontSize(9.5)))
+                                .panelCaptionWeight()
                                 .foregroundStyle(Theme.tTertiary)
                                 .lineLimit(1)
                         }
@@ -638,56 +786,55 @@ struct PanelView: View {
             if mode == .dashboard && !customDates && store.usage != nil { dateRangeButton }
             if scope { deviceScopePicker }
             if !compact { updateStamp }
-            Button {
-                withAnimation(.easeInOut(duration: 0.35)) { mode = mode == .projects ? .cards : .projects }
-            } label: {
-                Image(systemName: "folder")
-                    .font(.system(size: Theme.fontSize(11), weight: .medium))
-                    .foregroundStyle(mode == .projects ? Theme.claude : Theme.tTertiary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.primary.opacity(0.06)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .tip(L("项目足迹"))
-            Button {
-                mode = mode == .quotaHistory ? .cards : .quotaHistory
-            } label: {
-                Image(systemName: "chart.xyaxis.line")
-                    .font(.system(size: Theme.fontSize(11), weight: .medium))
-                    .foregroundStyle(mode == .quotaHistory ? Theme.claude : Theme.tTertiary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.primary.opacity(0.06)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .tip(L("额度曲线"))
-            Button {
-                withAnimation(.easeInOut(duration: 0.35)) { mode = mode == .dashboard ? .cards : .dashboard }
-            } label: {
-                Image(systemName: "chart.bar")
-                    .font(.system(size: Theme.fontSize(11), weight: .medium))
-                    .foregroundStyle(mode == .dashboard ? Theme.claude : Theme.tTertiary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.primary.opacity(0.06)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .tip(L("数据面板"))
-            Button {
-                withAnimation(.easeInOut(duration: 0.35)) { mode = mode == .settings ? .cards : .settings }
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: Theme.fontSize(11), weight: .medium))
-                    .foregroundStyle(mode == .settings ? Theme.claude : Theme.tTertiary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.primary.opacity(0.06)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .tip(L("设置"))
+            headerNavCapsule
         }
         .frame(minHeight: compact ? Theme.fontSize(30) : nil)
+    }
+
+    private var headerNavCapsule: some View {
+        HStack(spacing: 2) {
+            headerNavButton(icon: "square.grid.2x2", tip: L("主页"), target: .cards)
+            headerNavButton(icon: "folder", tip: L("项目足迹"), target: .projects)
+            headerNavButton(icon: "chart.xyaxis.line", tip: L("额度曲线"), target: .quotaHistory, animated: false)
+            headerNavButton(icon: "chart.bar", tip: L("数据面板"), target: .dashboard)
+            headerNavButton(icon: "gearshape", tip: L("设置"), target: .settings)
+        }
+        .padding(3)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+                .overlay(Capsule(style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        )
+    }
+
+    private func headerNavButton(
+        icon: String,
+        tip: String,
+        target: PanelMode,
+        animated: Bool = true
+    ) -> some View {
+        let active = mode == target
+        return Button {
+            let next: PanelMode = (target != .cards && mode == target) ? .cards : target
+            selectMode(next, animated: animated)
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: Theme.fontSize(11.5), weight: active ? .bold : .medium))
+                .foregroundStyle(active ? Theme.claude : Theme.tSecondary)
+                .frame(width: 28, height: 24)
+                .background {
+                    if active {
+                        Capsule(style: .continuous)
+                            .fill(Theme.surfaceElevated)
+                            .overlay(Capsule(style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                    }
+                }
+                .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.panelHover)
+        .accessibilityLabel(tip)
+        .tip(tip)
     }
 
     private var updateStamp: some View {
@@ -706,7 +853,7 @@ struct PanelView: View {
         }
         .pickerStyle(.segmented)
         .frame(width: 92)
-        .controlSize(.mini)
+        .controlSize(.small)
         .onChange(of: store.showAllDevices) { _ in store.applyDisplayMode() }
         .tip(L("数据范围"))
     }
@@ -1364,7 +1511,7 @@ struct PanelView: View {
                      toolID: "gemini")
             if r.hasUsage {
                 CostHeadline(value: Fmt.human(r.totalTokens), caption: L("%@ 总量", usageLabel), tint: Theme.gemini)
-                metricGrid([.init("dollarsign.circle", L("≈成本"), String(format: "$%.2f", r.cost))],
+                metricGrid([.init("dollarsign.circle", L("≈成本"), nativeMoney(r.cost))],
                     hit: r.hit, extra: {
                     var items: [Metric] = [
                         .init("arrow.down", L("输入"), Fmt.human(r.in)),
@@ -1684,7 +1831,7 @@ struct PanelView: View {
                 if showCurrentBadge {
                     Text(L("当前"))
                         .font(.system(size: Theme.fontSize(8.5), weight: .semibold))
-                        .foregroundStyle(Color(red: 0.43, green: 0.91, blue: 0.72))
+                        .foregroundStyle(Self.readyStatusTextColor)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(
@@ -1789,7 +1936,7 @@ struct PanelView: View {
                 if readyCount > 0 {
                     Text(L("%@ 个预计可用", readyCount))
                         .font(.system(size: Theme.fontSize(9), weight: .medium))
-                        .foregroundStyle(Color(red: 0.43, green: 0.91, blue: 0.72))
+                        .foregroundStyle(Self.readyStatusTextColor)
                 } else {
                     HStack(spacing: 3) {
                         Image(systemName: antigravityRecoveryNotifOn ? "bell.fill" : "bell.slash")
@@ -1824,7 +1971,7 @@ struct PanelView: View {
                     .padding(.vertical, 5)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.white.opacity(0.05))
+                            .fill(Theme.surfaceSubtle)
                     )
                     .contentShape(Rectangle())
                 }
@@ -1836,25 +1983,38 @@ struct PanelView: View {
         }
     }
 
+    private static let readyStatusTextColor = Theme.adaptive(
+        light: NSColor(red: 0.08, green: 0.56, blue: 0.36, alpha: 1),
+        dark: NSColor(red: 0.43, green: 0.91, blue: 0.72, alpha: 1)
+    )
+    private static let coolingStatusTextColor = Theme.adaptive(
+        light: NSColor(red: 0.68, green: 0.44, blue: 0.00, alpha: 1),
+        dark: NSColor(red: 0.99, green: 0.83, blue: 0.30, alpha: 1)
+    )
+    private static let exhaustedStatusTextColor = Theme.adaptive(
+        light: NSColor(red: 0.76, green: 0.16, blue: 0.16, alpha: 1),
+        dark: NSColor(red: 0.99, green: 0.65, blue: 0.65, alpha: 1)
+    )
+
     private func antigravityToneColors(_ tone: AntigravityAccountStatusTone) -> (dot: Color, bg: Color, fg: Color) {
         switch tone {
         case .ready:
             return (
                 Color(red: 0.20, green: 0.83, blue: 0.60),
                 Color(red: 0.20, green: 0.83, blue: 0.60).opacity(0.18),
-                Color(red: 0.43, green: 0.91, blue: 0.72)
+                Self.readyStatusTextColor
             )
         case .cooling:
             return (
                 Color(red: 0.96, green: 0.62, blue: 0.04),
                 Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.18),
-                Color(red: 0.99, green: 0.83, blue: 0.30)
+                Self.coolingStatusTextColor
             )
         case .exhausted:
             return (
                 Color(red: 0.94, green: 0.27, blue: 0.27),
                 Color(red: 0.94, green: 0.27, blue: 0.27).opacity(0.18),
-                Color(red: 0.99, green: 0.65, blue: 0.65)
+                Self.exhaustedStatusTextColor
             )
         }
     }
@@ -1981,10 +2141,10 @@ struct PanelView: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.white.opacity(0.045))
+                .fill(Theme.surfaceSubtle)
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75)
+                        .strokeBorder(Theme.hairline, lineWidth: 0.75)
                 )
         )
     }
@@ -1992,9 +2152,9 @@ struct PanelView: View {
     private func antigravityDetailColor(_ tone: AntigravityAccountDetailRow.Tone) -> Color {
         switch tone {
         case .ready:
-            return Color(red: 0.43, green: 0.91, blue: 0.72)
+            return Self.readyStatusTextColor
         case .exhausted:
-            return Color(red: 0.97, green: 0.44, blue: 0.44)
+            return Self.exhaustedStatusTextColor
         case .normal:
             return Theme.tSecondary
         case .muted:
@@ -2949,7 +3109,7 @@ struct PanelView: View {
             cardHead("Hermes", tint: Theme.hermes, sessions: r.sessions, toolID: "hermes")
             if r.sessions > 0 {
                 CostHeadline(value: Fmt.human(r.in + r.out + r.cr + r.cw + r.reason), caption: L("%@ 总量", sel.label), tint: Theme.hermes)
-                metricGrid([.init("dollarsign.circle", L("≈成本"), String(format: "$%.2f", r.cost))],
+                metricGrid([.init("dollarsign.circle", L("≈成本"), nativeMoney(r.cost))],
                     hit: r.hit, extra: {
                     var items: [Metric] = [
                         .init("arrow.down", L("输入"), Fmt.human(r.in)),
@@ -2975,7 +3135,7 @@ struct PanelView: View {
             cardHead("OpenClaw", tint: Theme.openclaw, sessions: r.sessions, toolID: "openclaw")
             if r.in + r.out + r.cr + r.cw + r.reason > 0 {
                 CostHeadline(value: Fmt.human(r.in + r.out + r.cr + r.cw), caption: L("%@ 总量", sel.label), tint: Theme.openclaw)
-                metricGrid([.init("dollarsign.circle", L("≈成本"), String(format: "$%.2f", r.cost))],
+                metricGrid([.init("dollarsign.circle", L("≈成本"), nativeMoney(r.cost))],
                     hit: r.hit, extra: {
                     var items: [Metric] = [
                         .init("arrow.down", L("输入"), Fmt.human(r.in)),
@@ -3942,6 +4102,8 @@ struct PanelView: View {
     @AppStorage(MenuBarDensity.defaultsKey) private var menuBarDensity = MenuBarDensity.full.rawValue
     @AppStorage(MenuBarContent.defaultsKey) private var menuBarContent = MenuBarContent.quota.rawValue
     @AppStorage(MenuBarTokenPeriod.defaultsKey) private var menuBarTokenPeriod = MenuBarTokenPeriod.today.rawValue
+    @AppStorage(MenuBarTextColorMode.defaultsKey) private var menuBarTextColorMode = MenuBarTextColorMode.styleDefault.rawValue
+    @AppStorage(MenuBarTextColorMode.customHexDefaultsKey) private var menuBarTextCustomHex = MenuBarTextColorMode.defaultCustomHex
     @AppStorage("menuBarTokenClaude") private var menuBarTokenClaude = true
     @AppStorage("menuBarTokenCodex") private var menuBarTokenCodex = true
     @AppStorage("menuBarTokenAntigravity") private var menuBarTokenAntigravity = false
@@ -3951,27 +4113,31 @@ struct PanelView: View {
     @AppStorage(AppLanguage.defaultsKey) private var appLanguage = ""
 
     var settingsContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             settingsHeader
+            settingsTabBar
 
-            SettingsColumns(width: settingsColumnWidth, measuring: measuringSettingsColumn) {
-                VStack(alignment: .leading, spacing: 11) {
+            switch activeSettingsTab {
+            case .appearance:
+                settingsAppearanceSection
+            case .cards:
+                VStack(alignment: .leading, spacing: 14) {
                     settingsAgentsSection
                     settingsProviderQuotaSection
-                    settingsDiagnosticsSection
-                    settingsPricingSection
                 }
-            } trailing: {
-                VStack(alignment: .leading, spacing: 11) {
-                    settingsAppearanceSection
-                    settingsMenuBarSection
-                    settingsUpdateSection
-                    settingsPrivacySection
+            case .menuBar:
+                settingsMenuBarSection
+            case .system:
+                VStack(alignment: .leading, spacing: 14) {
                     settingsSystemSection
-                    settingsAntigravityNotificationSection
+                    settingsPrivacySection
                     settingsReminderSection
+                    settingsAntigravityNotificationSection
                     settingsSyncSection
                     if !store.syncEnabled { settingsRemoteHintSection }
+                    settingsUpdateSection
+                    settingsPricingSection
+                    settingsDiagnosticsSection
                 }
             }
         }
@@ -3992,6 +4158,51 @@ struct PanelView: View {
             let url = await Task.detached(priority: .utility) { Self.gitRemoteUrl(dir) }.value
             if !Task.isCancelled, syncDir == dir, store.syncEnabled { cachedRemoteUrl = url }
         }
+    }
+
+    private var settingsTabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(SettingsTab.allCases) { tab in
+                let selected = activeSettingsTab == tab
+                Button {
+                    layout.selectSettingsTab(tab.rawValue)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: Theme.fontSize(11), weight: selected ? .bold : .medium))
+                        Text(tab.label)
+                            .font(.system(size: Theme.fontSize(12)))
+                            .panelTitleWeight(active: selected)
+                    }
+                    .foregroundStyle(selected ? Theme.tPrimary : Theme.tSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(Theme.surfaceElevated)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(Theme.hairline, lineWidth: 0.75)
+                                )
+                                .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.panelHover)
+            }
+        }
+        .padding(4)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.055))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Theme.hairline, lineWidth: 0.5)
+                )
+        )
+        .floatingGlassBlock(cornerRadius: 14, horizontalPadding: 4, verticalPadding: 4)
     }
 
     @MainActor
@@ -4090,6 +4301,109 @@ struct PanelView: View {
 
     var settingsAppearanceSection: some View {
         settingsSection("textformat.size", L("界面")) {
+            settingsStackedValue(L("外观")) {
+                Picker(L("外观"), selection: Binding(
+                    get: { selectedAppearance.rawValue },
+                    set: { value in
+                        panelAppearanceRaw = value
+                        NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
+                    }
+                )) {
+                    ForEach(TokeiAppearance.allCases) { appearance in
+                        Text(appearance.label).tag(appearance.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .frame(width: settingsMenuPickerWidth)
+            }
+            Text(L("仅影响 Tokei 窗口；菜单栏图标仍跟随系统外观。"))
+                .font(.system(size: Theme.fontSize(10.5)))
+                .foregroundStyle(Theme.tTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
+                .padding(.top, -2)
+            settingsStackedValue(L("面板风格")) {
+                Picker(L("面板风格"), selection: Binding(
+                    get: { selectedBackgroundStyle.rawValue },
+                    set: { value in
+                        panelBackgroundStyleRaw = value
+                    }
+                )) {
+                    ForEach(PanelBackgroundStyle.availableStyles) { style in
+                        Text(style.label).tag(style.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .frame(width: settingsMenuPickerWidth)
+            }
+            if selectedBackgroundStyle == .liquidGlass && PanelBackgroundStyle.isLiquidGlassAvailable {
+                settingsStackedValue(L("面板布局")) {
+                    Picker(L("面板布局"), selection: $panelGlassLayoutRaw) {
+                        ForEach(LiquidGlassLayout.allCases) { glassLayout in
+                            Text(glassLayout.label).tag(glassLayout.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .frame(width: settingsMenuPickerWidth)
+                }
+                Text(L("在传统整体面板与悬浮分块玻璃卡片之间切换。"))
+                    .font(.system(size: Theme.fontSize(10.5)))
+                    .foregroundStyle(Theme.tTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10)
+                    .padding(.top, -2)
+                settingsStackedValue(L("液态玻璃预设")) {
+                    Picker(L("液态玻璃预设"), selection: Binding(
+                        get: { selectedGlassPreset.rawValue },
+                        set: { value in
+                            panelGlassPresetRaw = value
+                            if let preset = LiquidGlassPreset(rawValue: value),
+                               let presetValue = preset.translucencyValue {
+                                panelGlassTranslucency = presetValue
+                            }
+                        }
+                    )) {
+                        ForEach(LiquidGlassPreset.allCases) { preset in
+                            Text(preset.label).tag(preset.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .frame(width: settingsMenuPickerWidth)
+                }
+                settingsStackedValue(L("通透度")) {
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: Binding(
+                                get: { resolvedGlassTranslucency },
+                                set: { next in
+                                    let clamped = LiquidGlassAppearance.clampedTranslucency(next)
+                                    panelGlassTranslucency = clamped
+                                    panelGlassPresetRaw = LiquidGlassPreset.custom.rawValue
+                                }
+                            ),
+                            in: LiquidGlassAppearance.translucencyRange,
+                            step: 1
+                        )
+                        .controlSize(.small)
+                        Text("\(Int(resolvedGlassTranslucency))%")
+                            .font(.system(size: Theme.fontSize(11), design: .monospaced))
+                            .panelTitleWeight()
+                            .foregroundStyle(Theme.tSecondary)
+                            .frame(width: 34, alignment: .trailing)
+                    }
+                    .frame(width: settingsMenuPickerWidth)
+                }
+                settingsToggleRow(L("强调色微染"), isOn: $panelGlassAccentTint)
+                    .disabled(reduceTransparency)
+            }
             settingsStackedValue(L("语言")) {
                 Picker(L("语言"), selection: Binding(
                     get: { AppLanguage.selected.rawValue },
@@ -4104,9 +4418,44 @@ struct PanelView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .frame(width: settingsMenuPickerWidth)
             }
+            settingsStackedValue(L("货币显示")) {
+                Picker(L("货币显示"), selection: $currencyModeRaw) {
+                    ForEach(CurrencyDisplayMode.allCases) { mode in
+                        Text(mode.label).tag(mode.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .frame(width: settingsMenuPickerWidth)
+            }
+            HStack(spacing: 6) {
+                let rateText = String(format: "%.4f", exchangeRate.usdToCny)
+                Text(exchangeRate.updatedDay.isEmpty
+                     ? L("默认汇率 1 USD ≈ %@ CNY", rateText)
+                     : L("当日汇率 1 USD ≈ %@ CNY（%@）", rateText, exchangeRate.updatedDay))
+                    .font(.system(size: Theme.fontSize(10), design: .monospaced))
+                    .foregroundStyle(Theme.tTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Button {
+                    exchangeRate.refreshIfNeeded(force: true)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: Theme.fontSize(9), weight: .semibold))
+                        .foregroundStyle(Theme.tSecondary)
+                        .rotationEffect(.degrees(exchangeRate.isRefreshing ? 360 : 0))
+                }
+                .buttonStyle(.plain)
+                .disabled(exchangeRate.isRefreshing)
+                .tip(L("刷新汇率"))
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, -2)
             settingsStackedValue(L("字体大小")) {
                 Picker(L("字体大小"), selection: $panelFontSize) {
                     ForEach(PanelFontSize.allCases) { size in
@@ -4115,8 +4464,47 @@ struct PanelView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .frame(width: settingsMenuPickerWidth)
+            }
+            settingsToggleRow(L("文字加粗"), isOn: $panelBoldTextEnabled)
+            settingsToggleRow(L("全局加粗"), isOn: $panelBoldAllTextEnabled)
+            if panelBoldAllTextEnabled {
+                settingsStackedValue(L("字重强度")) {
+                    Picker(L("字重强度"), selection: $panelAllTextWeightRaw) {
+                        ForEach(PanelTextWeight.allCases) { weight in
+                            Text(weight.label).tag(weight.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .frame(width: settingsMenuPickerWidth)
+                }
+            }
+            settingsStackedValue(L("展开默认页")) {
+                Picker(L("展开默认页"), selection: $panelOpenPageModeRaw) {
+                    ForEach(PanelOpenPageMode.allCases) { openMode in
+                        Text(openMode.label).tag(openMode.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: settingsMenuPickerWidth)
+            }
+            if panelOpenPageModeRaw == PanelOpenPageMode.fixed.rawValue {
+                settingsStackedValue(L("固定页面")) {
+                    Picker(L("固定页面"), selection: $panelFixedOpenPageRaw) {
+                        ForEach(PanelLandingPage.allCases) { page in
+                            Text(page.label).tag(page.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: settingsMenuPickerWidth)
+                }
             }
         }
     }
@@ -4140,14 +4528,61 @@ struct PanelView: View {
                 }
             }
             settingsStackedValue(L("样式")) {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6),
-                                    GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
+                                    GridItem(.flexible(), spacing: 10),
+                                    GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     ForEach(MenuBarStyle.allCases) { style in
                         menuBarStyleTile(style)
                     }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(L("菜单栏样式"))
+            }
+
+            settingsStackedValue(L("文字颜色")) {
+                Picker(L("文字颜色"), selection: $menuBarTextColorMode) {
+                    ForEach(MenuBarTextColorMode.allCases) { mode in
+                        Text(mode.label).tag(mode.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: settingsMenuPickerWidth)
+            }
+            if menuBarTextColorMode == MenuBarTextColorMode.custom.rawValue {
+                HStack(spacing: 8) {
+                    Text(L("自定义颜色"))
+                        .font(.system(size: Theme.fontSize(10)))
+                        .foregroundStyle(Theme.tSecondary)
+                    Spacer(minLength: 4)
+                    Text(menuBarTextCustomHex.uppercased())
+                        .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                        .foregroundStyle(Theme.tTertiary)
+                    ColorPicker(
+                        "",
+                        selection: Binding(
+                            get: {
+                                Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: menuBarTextCustomHex) ?? .white)
+                            },
+                            set: { next in
+                                menuBarTextCustomHex = MenuBarTextColorMode.hexString(from: NSColor(next))
+                            }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                )
+                .onAppear {
+                    guard scrollable else { return }
+                    TokeiMenuPanel.configureColorPanel()
+                }
             }
 
             settingsStackedValue(L("信息")) {
@@ -4228,11 +4663,19 @@ struct PanelView: View {
         }
         .onChange(of: menuBarContent) { _ in
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+            if scrollable && mode == .settings { layout.requestRefit() }
         }
         .onChange(of: menuBarTokenPeriod) { _ in
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
         }
         .onChange(of: menuBarTokenDigest) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        }
+        .onChange(of: menuBarTextColorMode) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+            if scrollable && mode == .settings { layout.requestRefit() }
+        }
+        .onChange(of: menuBarTextCustomHex) { _ in
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
         }
     }
@@ -4244,7 +4687,9 @@ struct PanelView: View {
                     Text(L("当前版本 %@", Updater.releaseTag))
                         .font(.system(size: Theme.fontSize(10), weight: .medium))
                         .foregroundStyle(Theme.tPrimary)
-                    Text(Updater.isLocalBuild ? L("本地验证版不自动检查，可手动检查") : L("启动时自动检查，也可在这里手动检查"))
+                    Text(Updater.isLocalBuild
+                         ? L("本地验证版不自动检查，可手动检查")
+                         : L("启动时自动检查，GitHub 优先，Gitee 兜底"))
                         .font(.system(size: Theme.fontSize(8.5)))
                         .foregroundStyle(Theme.tTertiary)
                 }
@@ -4325,65 +4770,149 @@ struct PanelView: View {
                     }
                 } else if let error = loginItem.errorMessage {
                     Text(error)
-                        .font(.system(size: Theme.fontSize(8.5)))
+                        .font(.system(size: Theme.fontSize(10.5)))
                         .foregroundStyle(.red.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            settingsActionButton(icon: "arrow.clockwise", title: L("重新启动")) {
+                (NSApp.delegate as? AppDelegate)?.relaunchApp()
+            }
         }
+    }
+
+    private struct AgentSettingEntry: Identifiable {
+        let id: String
+        let name: String
+        let tint: Color
+        let isOn: Binding<Bool>
+        var help: String? = nil
+    }
+
+    private var agentSettingEntries: [AgentSettingEntry] {
+        [
+            .init(id: "claude", name: "Claude", tint: Theme.claude, isOn: $showClaude),
+            .init(id: "codex", name: "Codex", tint: Theme.codex, isOn: $showCodex),
+            .init(id: "skydive", name: "Skydive", tint: Theme.skydive, isOn: $showSkydive),
+            .init(id: "gemini", name: "Gemini / Antigravity", tint: Theme.gemini, isOn: $showGemini),
+            .init(id: "cursor", name: L("Grok Build 账号"), tint: Theme.cursor, isOn: $showCursor),
+            .init(id: "grok", name: "Grok Build CLI", tint: Theme.grok, isOn: $showGrok),
+            .init(id: "zed", name: "Zed", tint: Theme.zed, isOn: $showZed),
+            .init(id: "kiro", name: "Kiro", tint: Theme.kiro, isOn: Binding(
+                get: { showKiro },
+                set: { enabled in
+                    kiroConfigError = !SyncManager.setProviderQuotaEnabled("kiro", enabled: enabled)
+                    guard !kiroConfigError else { return }
+                    showKiro = enabled
+                    store.refresh()
+                }
+            ), help: L("通过已登录的 Kiro CLI 查询 /usage，每 10 分钟刷新一次。额度仅在本机显示。")),
+            .init(id: "sub2api", name: "Sub2API", tint: Theme.sub2api, isOn: $showSub2API),
+            .init(id: "zai", name: "z.ai / GLM", tint: Theme.zai, isOn: $showZai),
+            .init(id: "grokBot", name: "Grok Bot", tint: Theme.grokBot, isOn: $showGrokBot),
+            .init(id: "doubaoWork", name: "Doubao Work", tint: Theme.doubaoWork, isOn: $showDoubaoWork),
+            .init(id: "qoder", name: "Qoder Desktop", tint: Theme.qoder, isOn: $showQoder),
+            .init(id: "qoderwork", name: "QoderWork", tint: Theme.qoderwork, isOn: $showQoderWork),
+            .init(id: "qodercli", name: "Qoder CLI", tint: Theme.qodercli, isOn: $showQoderCli),
+            .init(id: "qodercliCN", name: "Qoder CN", tint: Theme.qodercliCN, isOn: $showQoderCliCN),
+            .init(id: "hermes", name: "Hermes", tint: Theme.hermes, isOn: $showHermes),
+            .init(id: "zcode", name: "ZCode", tint: Theme.zcode, isOn: $showZcode),
+            .init(id: "mimocode", name: "MiMoCode", tint: Theme.mimocode, isOn: $showMimoCode),
+            .init(id: "deveco", name: "DevEco Code", tint: Theme.deveco, isOn: $showDevEcoCode),
+            .init(id: "openclaw", name: "OpenClaw", tint: Theme.openclaw, isOn: $showOpenClaw),
+            .init(id: "pi", name: "Pi", tint: Theme.pi, isOn: $showPi),
+            .init(id: "primeAgent", name: "Prime Agent", tint: Theme.primeAgent, isOn: $showPrimeAgent),
+            .init(id: "workbuddy", name: "WorkBuddy", tint: Theme.workbuddy, isOn: $showWorkBuddy),
+            .init(id: "workbuddyAI", name: "WorkBuddy Intl.", tint: Theme.workbuddyAI, isOn: $showWorkBuddyAI),
+            .init(id: "codebuddy", name: "CodeBuddy", tint: Theme.codebuddy, isOn: $showCodeBuddy),
+            .init(id: "deepseek", name: "DeepSeek Harness", tint: Theme.deepseekHarness, isOn: $showDeepSeekHarness),
+            .init(id: "opencode", name: "OpenCode", tint: Theme.opencode, isOn: $showOpenCode),
+            .init(id: "qwencode", name: "Qwen Code", tint: Theme.qwencode, isOn: $showQwenCode),
+            .init(id: "qwenwork", name: L("千问办公"), tint: Theme.qwenwork, isOn: $showQwenWork),
+            .init(id: "kimicode", name: "Kimi Code", tint: Theme.kimicode, isOn: $showKimiCode),
+            .init(id: "musecode", name: "Muse Code", tint: Theme.musecode, isOn: $showMuseCode),
+            .init(id: "cmdcode", name: "Command Code", tint: Theme.cmdcode, isOn: $showCmdCode),
+            .init(id: "reasonix", name: "Reasonix", tint: Theme.reasonix, isOn: $showReasonix),
+            .init(id: "traeCLI", name: "TRAE Code CLI", tint: Theme.traeCLI, isOn: $showTraeCLI),
+            .init(id: "copilot", name: "GitHub Copilot", tint: Theme.copilot, isOn: $showCopilot),
+            .init(id: "devin", name: "Devin", tint: Theme.devin, isOn: $showDevin),
+            .init(id: "minimax", name: "MiniMax Code", tint: Theme.minimax, isOn: $showMiniMax),
+        ]
     }
 
     var settingsAgentsSection: some View {
         settingsSection("square.grid.2x2", L("显示卡片")) {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 7),
-                                GridItem(.flexible(), spacing: 7)], spacing: 7) {
-                settingsRow("Claude", tint: Theme.claude, isOn: $showClaude)
-                settingsRow("Codex", tint: Theme.codex, isOn: $showCodex)
-                settingsRow("Skydive", tint: Theme.skydive, isOn: $showSkydive)
-                settingsRow("Gemini / Antigravity", tint: Theme.gemini, isOn: $showGemini)
-                settingsRow(L("Grok Build 账号"), tint: Theme.cursor, isOn: $showCursor, lines: 2)
-                settingsRow("Grok Build CLI", tint: Theme.grok, isOn: $showGrok, lines: 2)
-                settingsRow("Zed", tint: Theme.zed, isOn: $showZed)
-                settingsRow("Kiro", tint: Theme.kiro, isOn: Binding(
-                    get: { showKiro },
-                    set: { enabled in
-                        kiroConfigError = !SyncManager.setProviderQuotaEnabled("kiro", enabled: enabled)
-                        guard !kiroConfigError else { return }
-                        showKiro = enabled
-                        store.refresh()
+            let allEntries = agentSettingEntries
+            let enabledCount = allEntries.filter { $0.isOn.wrappedValue }.count + (showMuse ? 1 : 0)
+            let totalCount = allEntries.count + 1
+            let query = cardSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let filtered = allEntries.filter { entry in
+                if showOnlyEnabledCards && !entry.isOn.wrappedValue { return false }
+                return query.isEmpty || entry.name.lowercased().contains(query)
+            }
+            let enabledEntries = filtered.filter { $0.isOn.wrappedValue }
+            let disabledEntries = filtered.filter { !$0.isOn.wrappedValue }
+            let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: Theme.fontSize(11), weight: .medium))
+                        .foregroundStyle(Theme.tTertiary)
+                    TextField(L("筛选工具…"), text: $cardSearchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: Theme.fontSize(11.5)))
+                    if !cardSearchQuery.isEmpty {
+                        Button { cardSearchQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: Theme.fontSize(11)))
+                                .foregroundStyle(Theme.tTertiary)
+                        }
+                        .buttonStyle(.plain)
                     }
-                ))
-                .help(L("通过已登录的 Kiro CLI 查询 /usage，每 10 分钟刷新一次。额度仅在本机显示。"))
-                settingsRow("Sub2API", tint: Theme.sub2api, isOn: $showSub2API)
-                settingsRow("z.ai / GLM", tint: Theme.zai, isOn: $showZai)
-                settingsRow("Grok Bot", tint: Theme.grokBot, isOn: $showGrokBot)
-                settingsRow("Doubao Work", tint: Theme.doubaoWork, isOn: $showDoubaoWork)
-                settingsRow("Qoder Desktop", tint: Theme.qoder, isOn: $showQoder)
-                settingsRow("QoderWork", tint: Theme.qoderwork, isOn: $showQoderWork)
-                settingsRow("Qoder CLI", tint: Theme.qodercli, isOn: $showQoderCli)
-                settingsRow("Qoder CN", tint: Theme.qodercliCN, isOn: $showQoderCliCN)
-                settingsRow("Hermes", tint: Theme.hermes, isOn: $showHermes)
-                settingsRow("ZCode", tint: Theme.zcode, isOn: $showZcode)
-                settingsRow("MiMoCode", tint: Theme.mimocode, isOn: $showMimoCode)
-                settingsRow("DevEco Code", tint: Theme.deveco, isOn: $showDevEcoCode)
-                settingsRow("OpenClaw", tint: Theme.openclaw, isOn: $showOpenClaw)
-                settingsRow("Pi", tint: Theme.pi, isOn: $showPi)
-                settingsRow("Prime Agent", tint: Theme.primeAgent, isOn: $showPrimeAgent)
-                settingsRow("WorkBuddy", tint: Theme.workbuddy, isOn: $showWorkBuddy)
-                settingsRow("WorkBuddy Intl.", tint: Theme.workbuddyAI, isOn: $showWorkBuddyAI)
-                settingsRow("CodeBuddy", tint: Theme.codebuddy, isOn: $showCodeBuddy)
-                settingsRow("DeepSeek Harness", tint: Theme.deepseekHarness, isOn: $showDeepSeekHarness)
-                settingsRow("OpenCode", tint: Theme.opencode, isOn: $showOpenCode)
-                settingsRow("Qwen Code", tint: Theme.qwencode, isOn: $showQwenCode)
-                settingsRow(L("千问办公"), tint: Theme.qwenwork, isOn: $showQwenWork)
-                settingsRow("Kimi Code", tint: Theme.kimicode, isOn: $showKimiCode)
-                settingsRow("Muse Code", tint: Theme.musecode, isOn: $showMuseCode)
-                settingsRow("Command Code", tint: Theme.cmdcode, isOn: $showCmdCode)
-                settingsRow("Reasonix", tint: Theme.reasonix, isOn: $showReasonix)
-                settingsRow("TRAE Code CLI", tint: Theme.traeCLI, isOn: $showTraeCLI)
-                settingsRow("GitHub Copilot", tint: Theme.copilot, isOn: $showCopilot)
-                settingsRow("Devin", tint: Theme.devin, isOn: $showDevin)
-                settingsRow("MiniMax Code", tint: Theme.minimax, isOn: $showMiniMax)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                )
+                Picker("", selection: $showOnlyEnabledCards) {
+                    Text(L("全部 (%@)", totalCount)).tag(false)
+                    Text(L("已开启 (%@)", enabledCount)).tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: 190)
+            }
+
+            if !enabledEntries.isEmpty {
+                Text(L("已开启"))
+                    .font(.system(size: Theme.fontSize(11)))
+                    .panelTitleWeight()
+                    .foregroundStyle(Theme.tSecondary)
+                    .padding(.top, 4)
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(enabledEntries) { entry in
+                        settingsRow(entry.name, tint: entry.tint, isOn: entry.isOn)
+                            .help(entry.help ?? entry.name)
+                    }
+                }
+            }
+
+            if !disabledEntries.isEmpty {
+                Text(L("更多工具"))
+                    .font(.system(size: Theme.fontSize(11)))
+                    .panelTitleWeight()
+                    .foregroundStyle(Theme.tSecondary)
+                    .padding(.top, 6)
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(disabledEntries) { entry in
+                        settingsRow(entry.name, tint: entry.tint, isOn: entry.isOn)
+                            .help(entry.help ?? entry.name)
+                    }
+                }
             }
             if kiroConfigError {
                 Text(L("无法保存 Kiro 设置，请检查本机配置文件。")).foregroundStyle(.red)
@@ -4393,15 +4922,17 @@ struct PanelView: View {
                     .foregroundStyle(Theme.tTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            settingsRow("Muse", tint: Theme.muse, isOn: Binding(
-                get: { showMuse },
-                set: { enabled in
-                    museConfigError = !SyncManager.setMuseEnabled(enabled)
-                    guard !museConfigError else { return }
-                    showMuse = enabled
-                    store.refresh()
-                }
-            ))
+            if (!showOnlyEnabledCards || showMuse) && (query.isEmpty || "muse".contains(query)) {
+                settingsRow("Muse", tint: Theme.muse, isOn: Binding(
+                    get: { showMuse },
+                    set: { enabled in
+                        museConfigError = !SyncManager.setMuseEnabled(enabled)
+                        guard !museConfigError else { return }
+                        showMuse = enabled
+                        store.refresh()
+                    }
+                ))
+            }
             if showMuse {
                 MuseUsageHint(enabled: store.localUsage?.muse.usage_off == false)
             }
@@ -4511,7 +5042,7 @@ struct PanelView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .controlSize(.mini)
+                .controlSize(.small)
             }
             providerSettingsField(
                 label: "API Key",
@@ -5089,7 +5620,7 @@ struct PanelView: View {
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 130)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                     .onChange(of: sitReminderInterval) { _ in store.sitReminder.updateRunning() }
                 }
 
@@ -5175,7 +5706,7 @@ struct PanelView: View {
                         .foregroundStyle(Theme.tTertiary)
                         .fixedSize(horizontal: true, vertical: false)
                     Toggle("", isOn: $autoSync)
-                        .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
                         .disabled(store.syncing)
                         .onChange(of: autoSync) { on in
                             saveSync()
@@ -5190,7 +5721,7 @@ struct PanelView: View {
                         }
                         .pickerStyle(.segmented)
                         .frame(width: 104)
-                        .controlSize(.mini)
+                        .controlSize(.small)
                         .disabled(store.syncing)
                         .onChange(of: syncInterval) { v in
                             saveSync()
@@ -5325,51 +5856,46 @@ struct PanelView: View {
 
     var settingsHeader: some View {
         HStack(spacing: 10) {
-            ZStack {
-                Circle().fill(Theme.claude.opacity(0.16))
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: Theme.fontSize(13), weight: .semibold))
-                    .foregroundStyle(Theme.claude)
-            }
-            .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            TokeiSettingsIcon(symbol: "gearshape.fill", tint: Theme.claude, size: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(L("设置"))
-                        .font(.system(size: Theme.fontSize(15), weight: .bold, design: .rounded))
+                        .font(.system(size: Theme.fontSize(15), design: .rounded))
+                        .panelTitleWeight()
                         .foregroundStyle(Theme.tPrimary)
                     Text("\(Updater.releaseTag) · \(Self.buildVersion)")
-                        .font(.system(size: Theme.fontSize(9), design: .monospaced))
+                        .font(.system(size: Theme.fontSize(10), design: .monospaced))
                         .foregroundStyle(Theme.tTertiary)
                     headerUpdateControl
                 }
                 Text(L("显示、同步和诊断"))
-                    .font(.system(size: Theme.fontSize(9.5)))
+                    .font(.system(size: Theme.fontSize(10.5)))
                     .foregroundStyle(Theme.tTertiary)
             }
             Spacer()
             Button {
-                NSWorkspace.shared.open(URL(string: "https://github.com/cclank/tokei")!)
+                NSWorkspace.shared.open(AppMetadata.githubRepositoryURL)
             } label: {
-                GitHubIcon(size: 13)
-                    .foregroundStyle(Theme.tTertiary)
-                    .frame(width: 24, height: 24)
+                GitHubIcon(size: 14)
+                    .foregroundStyle(Theme.tSecondary)
+                    .frame(width: 26, height: 26)
                     .background(Circle().fill(Color.primary.opacity(0.06)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.panelHover)
             .tip("GitHub")
             Button {
-                withAnimation(.easeInOut(duration: 0.25)) { mode = .cards }
+                selectMode(.cards, duration: 0.25)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: Theme.fontSize(10), weight: .bold))
-                    .foregroundStyle(Theme.tTertiary)
-                    .frame(width: 24, height: 24)
+                    .font(.system(size: Theme.fontSize(10.5), weight: .bold))
+                    .foregroundStyle(Theme.tSecondary)
+                    .frame(width: 26, height: 26)
                     .background(Circle().fill(Color.primary.opacity(0.06)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.panelHover)
             .tip(L("关闭设置"))
         }
-        .padding(.bottom, 2)
+        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 10)
     }
 
     /// 版本号旁边的「检查更新」：检查、升级、下载进度都在这一个按钮上，不用翻到页面底部。
@@ -5439,30 +5965,41 @@ struct PanelView: View {
     }
 
     func settingsSection<C: View>(_ icon: String, _ title: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: Theme.fontSize(10), weight: .bold))
-                    .foregroundStyle(Theme.claude.opacity(0.95))
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(Theme.claude.opacity(0.10)))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                TokeiSettingsIcon(symbol: icon, tint: Theme.claude, size: 22)
                 Text(title)
-                    .font(.system(size: Theme.fontSize(12), weight: .semibold))
-                    .foregroundStyle(Theme.tSecondary)
+                    .font(.system(size: Theme.fontSize(13)))
+                    .panelTitleWeight()
+                    .foregroundStyle(Theme.tPrimary)
             }
-            VStack(spacing: 6) { content() }
+            VStack(alignment: .leading, spacing: 8) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.black.opacity(0.16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.7)
-                )
-        )
+        .padding(14)
+        .background {
+            if let floatingGlass = floatingGlassAppearance {
+                let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+                Group {
+                    if #available(macOS 26.0, *) {
+                        FloatingGlassBackdropView(appearance: floatingGlass, cornerRadius: 18)
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                }
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 0.75))
+                .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 3)
+            } else {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.settingsSectionBg)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Theme.hairline, lineWidth: 0.75)
+                    )
+            }
+        }
     }
 
     func settingsActionButton(
@@ -5472,32 +6009,43 @@ struct PanelView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: Theme.fontSize(9)))
-                Text(title).font(.system(size: Theme.fontSize(10), weight: .medium))
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: Theme.fontSize(10.5), weight: .semibold))
+                Text(title)
+                    .font(.system(size: Theme.fontSize(11.5)))
+                    .panelBodyWeight()
             }
             .foregroundStyle(Theme.tPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
             .frame(width: width)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.08)))
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Theme.hairline, lineWidth: 0.5)
+                    )
+            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.panelHover)
     }
 
     func settingsToggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
         HStack {
-            Text(title).font(.system(size: Theme.fontSize(11))).foregroundStyle(Theme.tPrimary)
+            Text(title)
+                .font(.system(size: Theme.fontSize(12)))
+                .panelBodyWeight()
+                .foregroundStyle(Theme.tPrimary)
             Spacer()
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .labelsHidden()
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(Color.primary.opacity(0.04)))
     }
 
@@ -5513,42 +6061,50 @@ struct PanelView: View {
 
     func menuBarStyleTile(_ style: MenuBarStyle) -> some View {
         let selected = style.rawValue == menuBarStyle
+        let resolvedColorMode = MenuBarTextColorMode(rawValue: menuBarTextColorMode) ?? .styleDefault
+        let previewBackdrop: Color = switch resolvedColorMode {
+        case .white: Color.black.opacity(0.32)
+        case .black: Color.white.opacity(0.68)
+        case .styleDefault, .system, .custom: Theme.surfaceSubtle
+        }
         return Button {
             menuBarStyle = style.rawValue
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 MenuBarStylePreview(
                     style: style,
                     density: MenuBarDensity(rawValue: menuBarDensity) ?? .full,
                     sources: Array(menuBarQuotaSelectedSources.prefix(2)),
                     content: MenuBarContent(rawValue: menuBarContent) ?? .quota,
                     tokenPeriod: MenuBarTokenPeriod(rawValue: menuBarTokenPeriod) ?? .today,
-                    tokenSources: Array(menuBarTokenSelectedSources.prefix(2))
+                    tokenSources: Array(menuBarTokenSelectedSources.prefix(2)),
+                    textColorMode: resolvedColorMode,
+                    customTextHex: menuBarTextCustomHex
                 )
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 3)
+                .padding(.vertical, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.black.opacity(0.28))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(previewBackdrop)
                 )
                 Text(style.label)
-                    .font(.system(size: Theme.fontSize(9), weight: selected ? .semibold : .medium))
+                    .font(.system(size: Theme.fontSize(11)))
+                    .panelTitleWeight(active: selected)
                     .foregroundStyle(selected ? Theme.tPrimary : Theme.tSecondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
             }
-            .padding(5)
+            .padding(8)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.04))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.2)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Theme.hairline, lineWidth: selected ? 1.5 : 0.6)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.panelHover)
         .accessibilityLabel(style.label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -5566,20 +6122,21 @@ struct PanelView: View {
                 .fixedSize()
         }
         .labelsHidden()
-        .controlSize(.mini)
+        .controlSize(.small)
         .frame(width: settingsMenuPickerWidth)
     }
 
     func settingsStackedValue<C: View>(_ title: String, @ViewBuilder value: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: Theme.fontSize(10)))
-                .foregroundStyle(Theme.tTertiary)
+                .font(.system(size: Theme.fontSize(11)))
+                .panelCaptionWeight()
+                .foregroundStyle(Theme.tSecondary)
             value()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 
     static func validSyncDeviceID(_ value: String) -> String? {
@@ -5770,7 +6327,7 @@ struct PanelView: View {
     }
 
     static var skillPath: String {
-        return "https://raw.githubusercontent.com/cclank/tokei/main/skills/tokei-setup.md"
+        AppMetadata.skillURL.absoluteString
     }
 
     nonisolated static func gitRemoteUrl(_ dir: String) -> String {
@@ -5805,7 +6362,8 @@ struct PanelView: View {
             -c core.fsmonitor=false \
             clone \(quotedRemote) ~/.tokei/sync
         fi
-        curl -fsSL https://dl.lanshuagent.com/tokei/usage.30s.py -o ~/.tokei/usage.30s.py
+        curl -fsSL https://raw.githubusercontent.com/byteStackForge/tokei/personal/dev/usage.30s.py -o ~/.tokei/usage.30s.py \
+          || curl -fsSL https://gitee.com/Engineer-Shuaishuai/tokei/raw/personal/dev/usage.30s.py -o ~/.tokei/usage.30s.py
         cat > ~/.tokei/config.json <<JSON
         {"sync_dir":"~/.tokei/sync","device_id":"$(hostname -s)","auto_sync":true,"sync_interval":30}
         JSON
@@ -6347,29 +6905,33 @@ struct PanelView: View {
 
     func settingsRow(_ name: String, tint: Color, isOn: Binding<Bool>,
                      accessibilityLabel: String? = nil, lines: Int = 1) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(tint.gradient).frame(width: 6, height: 6)
+        HStack(spacing: 8) {
+            Circle().fill(tint.gradient).frame(width: 7, height: 7)
                 .shadow(color: tint.opacity(0.4), radius: 2)
             Text(name)
-                .font(.system(size: Theme.fontSize(11), weight: .medium))
+                .font(.system(size: Theme.fontSize(12)))
+                .panelBodyWeight()
                 .foregroundStyle(Theme.tPrimary)
                 .lineLimit(lines)
-                .minimumScaleFactor(0.72)
-                .allowsTightening(true)
+                .truncationMode(.tail)
                 .layoutPriority(1)
                 .accessibilityHidden(true)
-            Spacer(minLength: 4)
+            Spacer(minLength: 6)
             Toggle(accessibilityLabel ?? name, isOn: isOn)
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .labelsHidden()
                 .fixedSize()
         }
-        .padding(.horizontal, 8)
-        .frame(height: 34)
+        .padding(.horizontal, 12)
+        .frame(height: 40)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.primary.opacity(0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Theme.hairline.opacity(0.7), lineWidth: 0.5)
+                )
         )
     }
 }

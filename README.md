@@ -1,28 +1,30 @@
+> **Tokei Pulse 个人二开版**：基于 [cclank/tokei](https://github.com/cclank/tokei) 开发，由 byteStackForge 独立维护。代码与 macOS 版本发布优先使用 [个人 GitHub](https://github.com/byteStackForge/tokei)，并提供 [Gitee 镜像](https://gitee.com/Engineer-Shuaishuai/tokei) 兜底；原作者署名、历史贡献和上游链接均保留。
+
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS_13+-black?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+">
   <img src="https://img.shields.io/badge/platform-Windows_x64-0078D6?style=flat-square" alt="Windows x64">
   <img src="https://img.shields.io/badge/swift-5.9+-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 5.9+">
   <img src="https://img.shields.io/badge/python-3.8+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.8+">
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License">
-  <a href="https://github.com/cclank/tokei/stargazers"><img src="https://img.shields.io/github/stars/cclank/tokei?style=flat-square&color=yellow" alt="Stars"></a>
-  <a href="https://github.com/cclank/tokei/releases"><img src="https://img.shields.io/github/v/release/cclank/tokei?style=flat-square&color=blue" alt="Release"></a>
+  <a href="https://github.com/byteStackForge/tokei/stargazers"><img src="https://img.shields.io/github/stars/byteStackForge/tokei?style=flat-square&color=yellow" alt="Stars"></a>
+  <a href="https://github.com/byteStackForge/tokei/releases"><img src="https://img.shields.io/github/v/release/byteStackForge/tokei?style=flat-square&color=blue" alt="Release"></a>
 </p>
 
-<h1 align="center">⏱ Tokei 知度</h1>
+<h1 align="center">⏱ Tokei Pulse</h1>
 
 <p align="center">
   <strong>macOS / Windows AI 编程用量监控</strong><br>
   <sub>了然于心，掌控全局。</sub><br><br>
-  <a href="https://tokei.lanshuagent.com">🌐 官网</a> · <a href="https://github.com/cclank/tokei/releases/latest">⬇️ 下载</a> · <a href="#contributors">贡献者墙</a> · <a href="#english">English</a>
+  <a href="https://github.com/byteStackForge/tokei">🌐 项目主页</a> · <a href="https://github.com/byteStackForge/tokei/releases/latest">⬇️ 下载</a> · <a href="https://gitee.com/Engineer-Shuaishuai/tokei">Gitee 镜像</a> · <a href="#contributors">贡献者墙</a> · <a href="#english">English</a>
 </p>
 
 ---
 
-## 什么是 Tokei？
+## 什么是 Tokei Pulse？
 
-Tokei 是一款 **macOS 菜单栏应用**，实时追踪 20+ 款 AI 编程工具的用量、成本和额度。Token 统计以本地日志为主，额度查询使用对应工具已有的本机登录态或用户明确保存的 API Key。
+Tokei Pulse（原 Tokei 知度）是一款 **macOS 菜单栏应用**，实时追踪 20+ 款 AI 编程工具的用量、成本和额度。Token 统计以本地日志为主，额度查询使用对应工具已有的本机登录态或用户明确保存的 API Key。
 
-**Windows 版**提供主窗口和托盘快捷面板，安装包内置 Python。两种平台的安装包均可从 [GitHub Releases](https://github.com/cclank/tokei/releases/latest) 下载；Windows 的使用与构建说明见 [windows/README.md](windows/README.md)。
+**Windows 版**提供主窗口和托盘快捷面板，安装包内置 Python。本仓库保留 Windows 源码，个人 Release 当前发布 macOS DMG；Windows 的使用与构建说明见 [windows/README.md](windows/README.md)。
 
 ### 支持的工具
 
@@ -157,31 +159,59 @@ Tokei 是一款 **macOS 菜单栏应用**，实时追踪 20+ 款 AI 编程工具
 
 ## 快速开始
 
-1. 从 [GitHub Releases](https://github.com/cclank/tokei/releases/latest) 下载最新 DMG
-2. 打开 DMG，将 Tokei.app 拖入 Applications 文件夹
-3. 首次打开如被 macOS 拦截，在终端运行：`sudo xattr -rd com.apple.quarantine /Applications/Tokei.app`
-4. 打开 Tokei 即可
+1. 从 [GitHub Releases](https://github.com/byteStackForge/tokei/releases/latest) 下载最新 DMG；GitHub 不可用时使用 [Gitee Releases](https://gitee.com/Engineer-Shuaishuai/tokei/releases)
+2. 打开 DMG，将 Tokei Pulse.app 拖入 Applications 文件夹
+3. 首次打开如被 macOS 拦截，在终端运行：`sudo xattr -rd com.apple.quarantine "/Applications/Tokei Pulse.app"`
+4. 打开 Tokei Pulse 即可
 
 <details>
 <summary>从源码构建</summary>
 
 ```bash
-git clone https://github.com/cclank/tokei.git
+git clone -b personal/dev https://github.com/byteStackForge/tokei.git
 cd tokei/Tokei
 TOKEI_LOCAL_BUILD=1 bash package.sh
-open Tokei.app
+open "Tokei Pulse.app"
 ```
 
 本地验证包在设置中显示“本地验证版”，不检查线上更新，避免尚未发布的改动被发布包覆盖。
-正式发布由 `release.sh` 使用 `TOKEI_LOCAL_BUILD=0` 打包，保留正常的更新功能。
+正式发布由 `scripts/publish-personal-release.sh` 使用 `TOKEI_LOCAL_BUILD=0` 打包，保留正常的更新功能，并同步发布到 GitHub 和 Gitee。
 
 `package.sh` 会优先使用本机可用的 Developer ID / Apple Development
 证书，让 Keychain 中的 Provider 密钥在重复构建后仍可访问；没有证书时会回退到
 ad-hoc 签名。可用 `TOKEI_CODESIGN_IDENTITY=- bash package.sh` 强制 ad-hoc，或用
 `TOKEI_CODESIGN_IDENTITY="证书名称" bash package.sh` 指定签名身份。
-这套自动探测只作用于本地源码构建；官方发布的 DMG 一律是 ad-hoc 签名。
+这套自动探测只作用于本地源码构建；个人发布脚本默认使用 ad-hoc 签名，可通过 `TOKEI_CODESIGN_IDENTITY` 显式指定证书。
 
 </details>
+
+## 个人版维护与更新
+
+- `personal/dev` 是个人二开分支，`origin` 指向个人 GitHub，`gitee` 指向 Gitee 镜像，`upstream` 保留原作者仓库，便于以后合并上游修复。
+- 应用内检查更新依次使用 GitHub Releases 网页重定向、GitHub API、Gitee API；下载失败时自动切换另一平台的同名 DMG，安装前始终验证 SHA256、bundle id、可执行文件和代码签名。
+- 个人版本使用独立的 `1.0.x`，不带 `v` 前缀。应用名、版本、双端仓库和上游同步基线集中在 `Tokei/Sources/Tokei/AppMetadata.swift`。
+- 保留 `com.tokei.app`、可执行文件 `Tokei` 和 `~/.tokei` 数据目录，升级不会重置现有配置、钥匙串或登录项。
+
+仅同步代码、不生成版本：
+
+```bash
+git push origin personal/dev
+git push gitee personal/dev
+```
+
+以后确认发布时，先更新 `AppMetadata.version` 和上游同步记录，再运行：
+
+```bash
+bash scripts/publish-personal-release.sh 1.0.1 path/to/release-notes.md
+```
+
+发布会自动构建通用 DMG、生成 `.dmg.sha256`、推送分支和版本 tag，并在 GitHub / Gitee 创建 Release。Gitee token 默认读取 `~/.config/tokei/gitee_token`，也兼容 `~/.config/status-trio/gitee_token`，可用 `GITEE_TOKEN_FILE` 覆盖。
+
+### 上游版本同步记录
+
+| 个人版本 | 已同步原作者版本 | 上游提交 | 说明 |
+| --- | --- | --- | --- |
+| 1.0.0 | v1.0.68 | `1212a5446df7` | 建立个人二开基线，加入面板美化、体验修复和双端更新维护 |
 
 ## 多设备同步配置
 

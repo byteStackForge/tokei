@@ -41,15 +41,29 @@ struct WrappedView: View {
     @State private var funSeed = 0
     @State private var showConfetti = false
     @State private var loadingPeriod = false
+    @Environment(\.panelFloatingGlassAppearance) private var floatingGlass
+    @ObservedObject private var exchangeRate = ExchangeRateStore.shared
+    @AppStorage(CurrencyDisplayMode.defaultsKey) private var currencyModeRaw = CurrencyDisplayMode.usdAndCny.rawValue
+
+    private var currencyMode: CurrencyDisplayMode {
+        CurrencyDisplayMode(rawValue: currencyModeRaw) ?? .usdAndCny
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             hero(data)
             statChips(data)
-            if let peaks = data.peak_days, !peaks.isEmpty { peakDaysSection(peaks) }
-            if !badges.isEmpty { achievementsSection(badges) }
-            Divider().opacity(0.15)
+            if let peaks = data.peak_days, !peaks.isEmpty {
+                peakDaysSection(peaks)
+                    .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 11)
+            }
+            if !badges.isEmpty {
+                achievementsSection(badges)
+                    .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 11)
+            }
+            if floatingGlass == nil { Divider().opacity(0.15) }
             rhythmSection(data)
+                .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 11)
         }
         .overlay(alignment: .top) {
             if showConfetti { ConfettiView().frame(height: 220).allowsHitTesting(false) }
@@ -114,18 +128,29 @@ struct WrappedView: View {
             if d.total_cost > 0 && (d.cost_cny ?? 0) <= 0 {
                 Text("💡 " + funFactText(d))
                     .font(.system(size: Theme.fontSize(9.5)))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(Theme.tSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.claude.opacity(0.16), Theme.gemini.opacity(0.06)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Theme.claude.opacity(0.12), lineWidth: 0.75))
-        )
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            ZStack {
+                if let floatingGlass {
+                    if #available(macOS 26.0, *) {
+                        FloatingGlassBackdropView(appearance: floatingGlass, cornerRadius: 16)
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                } else {
+                    shape.fill(Theme.surfaceElevated)
+                }
+                shape.fill(LinearGradient(colors: [Theme.claude.opacity(0.16), Theme.gemini.opacity(0.07)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Theme.claude.opacity(0.18), lineWidth: 0.75))
+        }
     }
 
     // MARK: - Stat chips
@@ -143,14 +168,45 @@ struct WrappedView: View {
     }
 
     func moneyChip(_ label: String, usd: Double, cny: Double?, tint: Color) -> some View {
-        let value = usd > 0 ? WrappedStoryData.usd(usd) : "—"
-        let disclosure = usd <= 0 ? L("暂无美元数据") :
-            ((cny ?? 0) > 0 ? L("API 估算小计（部分）") : L("按 API 价格估算"))
-        return chip(label, value, tint, secondary: disclosure)
+        let cleanUsd = max(usd, 0)
+        let cleanCny = max(cny ?? 0, 0)
+        let hasMoney = cleanUsd > 0 || cleanCny > 0
+        let totalCny = ExchangeRateStore.convertedCny(
+            usd: cleanUsd,
+            cny: cleanCny,
+            rate: exchangeRate.usdToCny
+        )
+        let rateHelp = L("按汇率 1 USD ≈ %@ CNY 折算", String(format: "%.4f", exchangeRate.usdToCny))
+        let primary: String
+        let subvalue: String?
+        let disclosure: String
+        let helpText: String
+        switch currencyMode {
+        case .usdAndCny:
+            primary = cleanUsd > 0
+                ? WrappedStoryData.usd(cleanUsd)
+                : (cleanCny > 0 ? ExchangeRateStore.formatCny(cleanCny) : "—")
+            subvalue = cleanUsd > 0 ? "≈ " + ExchangeRateStore.formatCny(totalCny) : nil
+            disclosure = hasMoney ? L("按 API 价格估算") : L("暂无美元数据")
+            helpText = cleanUsd > 0 ? rateHelp : ""
+        case .cny:
+            primary = hasMoney ? ExchangeRateStore.formatCny(totalCny) : "—"
+            subvalue = cleanUsd > 0 ? WrappedStoryData.usd(cleanUsd) : nil
+            disclosure = hasMoney ? L("按 API 价格估算") : L("暂无美元数据")
+            helpText = cleanUsd > 0 ? rateHelp : ""
+        case .native:
+            primary = cleanUsd > 0 ? WrappedStoryData.usd(cleanUsd) : "—"
+            subvalue = nil
+            disclosure = cleanUsd <= 0 ? L("暂无美元数据") :
+                (cleanCny > 0 ? L("API 估算小计（部分）") : L("按 API 价格估算"))
+            helpText = ""
+        }
+        return chip(label, primary, tint, subvalue: subvalue, secondary: disclosure)
+            .help(helpText)
     }
 
     func chip(_ label: String, _ value: String, _ tint: Color, icon: String? = nil,
-              secondary: String? = nil) -> some View {
+              subvalue: String? = nil, secondary: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.system(size: Theme.fontSize(9), weight: .medium))
                 .foregroundStyle(tint.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.8)
@@ -159,7 +215,14 @@ struct WrappedView: View {
                     Image(systemName: icon).font(.system(size: Theme.fontSize(10), weight: .bold)).foregroundStyle(tint)
                 }
                 Text(value).font(.system(size: Theme.fontSize(12.5), weight: .bold, design: .rounded))
-                    .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(Theme.tPrimary).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            if let subvalue {
+                Text(subvalue)
+                    .font(.system(size: Theme.fontSize(10.5), weight: .semibold, design: .rounded))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             if let secondary {
                 Text(secondary).font(.system(size: Theme.fontSize(9.5), weight: .medium, design: .rounded))
@@ -168,10 +231,23 @@ struct WrappedView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.vertical, 7).padding(.horizontal, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(tint.opacity(0.10))
-        )
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+            ZStack {
+                if let floatingGlass {
+                    if #available(macOS 26.0, *) {
+                        FloatingGlassBackdropView(appearance: floatingGlass, cornerRadius: 11)
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                } else {
+                    shape.fill(Theme.surfaceElevated)
+                }
+                shape.fill(tint.opacity(0.12))
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(tint.opacity(0.16), lineWidth: 0.6))
+        }
     }
 
     // MARK: - Achievements
@@ -224,11 +300,11 @@ struct WrappedView: View {
                     HStack(spacing: 8) {
                         Text("\(i + 1)")
                             .font(.system(size: Theme.fontSize(10), weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(i == 0 ? Color.white : Theme.tPrimary)
                             .frame(width: 18, height: 18)
                             .background(
                                 Circle().fill(i == 0 ? AnyShapeStyle(Theme.claude.gradient)
-                                                     : AnyShapeStyle(Color.white.opacity(0.14)))
+                                                     : AnyShapeStyle(Theme.surfaceSubtle))
                             )
                         Text(peakDate(p.date))
                             .font(.system(size: Theme.fontSize(11.5), weight: .semibold))

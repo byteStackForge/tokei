@@ -1161,7 +1161,8 @@ struct WrappedStoryEntry: View {
             }
             Button { action(year) } label: {
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 28).background(Color.white.opacity(0.08), in: Circle())
+                    .foregroundStyle(Theme.tPrimary)
+                    .frame(width: 28, height: 28).background(Theme.surfaceSubtle, in: Circle())
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1243,16 +1244,55 @@ private struct WrappedStoryProgress: View {
     }
 }
 
-private func invitationSurface(hovering: Bool) -> some View {
-    let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-    return ZStack {
-        shape.fill(LinearGradient(colors: [Color(red: 0.06, green: 0.16, blue: 0.295),
-                                            Color(red: 0.08, green: 0.115, blue: 0.19),
-                                            Color(red: 0.20, green: 0.15, blue: 0.15)],
-                                  startPoint: .leading, endPoint: .trailing))
-        shape.fill(Color.white.opacity(hovering ? 0.045 : 0))
-        shape.strokeBorder(Color(red: 1, green: 0.78, blue: 0.52).opacity(hovering ? 0.50 : 0.23))
+private struct InvitationSurfaceView: View {
+    let hovering: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.panelFloatingGlassAppearance) private var floatingGlass
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        ZStack {
+            if let floatingGlass {
+                if #available(macOS 26.0, *) {
+                    FloatingGlassBackdropView(appearance: floatingGlass, cornerRadius: 13)
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                }
+            }
+            if colorScheme == .light {
+                if floatingGlass == nil { shape.fill(Color.white.opacity(0.55)) }
+                shape.fill(LinearGradient(
+                    colors: [
+                        Color(red: 0.18, green: 0.42, blue: 0.80).opacity(0.16),
+                        Color(red: 0.30, green: 0.38, blue: 0.65).opacity(0.10),
+                        Color(red: 0.92, green: 0.56, blue: 0.34).opacity(0.18),
+                    ],
+                    startPoint: .leading, endPoint: .trailing
+                ))
+                shape.fill(Color.white.opacity(hovering ? 0.14 : 0))
+                shape.strokeBorder(
+                    Color(red: 0.84, green: 0.50, blue: 0.24).opacity(hovering ? 0.48 : 0.24)
+                )
+            } else {
+                let alpha = floatingGlass == nil ? 1.0 : 0.45
+                shape.fill(LinearGradient(
+                    colors: [
+                        Color(red: 0.06, green: 0.16, blue: 0.295).opacity(alpha),
+                        Color(red: 0.08, green: 0.115, blue: 0.19).opacity(alpha),
+                        Color(red: 0.20, green: 0.15, blue: 0.15).opacity(alpha),
+                    ],
+                    startPoint: .leading, endPoint: .trailing
+                ))
+                shape.fill(Color.white.opacity(hovering ? 0.045 : 0))
+                shape.strokeBorder(Color(red: 1, green: 0.78, blue: 0.52).opacity(hovering ? 0.50 : 0.23))
+            }
+        }
+        .clipShape(shape)
     }
+}
+
+private func invitationSurface(hovering: Bool) -> some View {
+    InvitationSurfaceView(hovering: hovering)
 }
 
 /// A miniature invitation. The high-resolution plate is loaded only after opening.
@@ -1350,7 +1390,7 @@ struct WrappedStoryBanner: View {
                     Text(estimate.label).font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(Theme.tSecondary).lineLimit(1).minimumScaleFactor(0.8)
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Color.white.opacity(0.085), in: Capsule())
+                        .background(Theme.surfaceSubtle, in: Capsule())
                 }
             }
             if let estimate {
@@ -1402,7 +1442,7 @@ struct WrappedStoryBanner: View {
                 Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(closing ? Theme.tPrimary : Theme.tTertiary)
                     .frame(width: 26, height: 26)
-                    .background(Color.white.opacity(closing ? 0.11 : 0), in: Circle())
+                    .background(closing ? Theme.surfaceSubtle : Color.clear, in: Circle())
                     .padding(3).contentShape(Rectangle())
             }
             .buttonStyle(.plain)

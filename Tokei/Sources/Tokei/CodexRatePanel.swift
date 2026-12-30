@@ -174,7 +174,7 @@ private final class RatePanel: NSPanel {
         hasShadow = false
         animationBehavior = .none
         collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
-        appearance = NSAppearance(named: .darkAqua)
+        appearance = TokeiAppearance.current.nsAppearance
     }
 }
 
@@ -281,6 +281,7 @@ final class CodexRateHost: NSView {
         let bubble = CodexRateBubble(card: card, onLeft: position.onLeft, arrowY: position.arrowY)
         let windowFrame = position.frame.insetBy(dx: -CodexRateBubble.inset, dy: -CodexRateBubble.inset)
         if let content, let panel {
+            panel.appearance = TokeiAppearance.current.nsAppearance
             if changed || position.onLeft != lastPlacement?.onLeft || position.arrowY != lastPlacement?.arrowY {
                 content.rootView = bubble
             }

@@ -22,7 +22,7 @@ import type { Usage } from "../lib/types";
 import { MENU_BAR_CONTENT_KEY, TOKEN_PERIOD_KEY, tokenPeriod, TRAY_TOKEN_SOURCES, trayContent, trayTokenEnabled } from "../lib/trayTokens";
 import { normalizeTrayClickAction, openQuickPanel, TRAY_CLICK_KEY, type TrayClickAction } from "../lib/surface";
 
-const GITHUB_URL = "https://github.com/cclank/tokei";
+const GITHUB_URL = "https://github.com/byteStackForge/tokei";
 
 /** AppLanguage.allCases 与各自的选项名：各语言用自己的写法，切到任何语言都认得出来。 */
 const LANGUAGE_OPTIONS: { value: LangSetting; label: () => string }[] = [

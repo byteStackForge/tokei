@@ -32,6 +32,106 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     }
 }
 
+enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Sendable {
+    case styleDefault
+    case system
+    case white
+    case black
+    case custom
+
+    static let defaultsKey = "menuBarTextColorMode"
+    static let customHexDefaultsKey = "menuBarTextCustomColorHex"
+    static let defaultCustomHex = "#FFFFFF"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .styleDefault: return L("随样式")
+        case .system: return L("随系统")
+        case .white: return L("纯白")
+        case .black: return L("纯黑")
+        case .custom: return L("自定义")
+        }
+    }
+
+    static func persisted(in defaults: UserDefaults = .standard) -> MenuBarTextColorMode {
+        defaults
+            .string(forKey: defaultsKey)
+            .flatMap(MenuBarTextColorMode.init(rawValue:)) ?? .styleDefault
+    }
+
+    static var current: MenuBarTextColorMode {
+        persisted()
+    }
+
+    static func persistedCustomHex(in defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: customHexDefaultsKey) ?? defaultCustomHex
+    }
+
+    static func nsColor(fromHex hex: String) -> NSColor? {
+        let cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
+        let red = CGFloat((value >> 16) & 0xFF) / 255.0
+        let green = CGFloat((value >> 8) & 0xFF) / 255.0
+        let blue = CGFloat(value & 0xFF) / 255.0
+        return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1.0)
+    }
+
+    static func hexString(from color: NSColor) -> String {
+        let srgb = color.usingColorSpace(.sRGB) ?? color
+        let red = Int(round(min(max(srgb.redComponent, 0), 1) * 255))
+        let green = Int(round(min(max(srgb.greenComponent, 0), 1) * 255))
+        let blue = Int(round(min(max(srgb.blueComponent, 0), 1) * 255))
+        return String(format: "#%02X%02X%02X", red, green, blue)
+    }
+
+    static func resolvedNSColor(
+        defaultColor: NSColor,
+        mode: MenuBarTextColorMode = current,
+        customHex: String = persistedCustomHex()
+    ) -> NSColor {
+        switch mode {
+        case .styleDefault: return defaultColor
+        case .system: return .labelColor
+        case .white: return .white
+        case .black: return .black
+        case .custom: return nsColor(fromHex: customHex) ?? defaultColor
+        }
+    }
+
+    static func resolvedSeparatorNSColor(
+        defaultColor: NSColor,
+        mode: MenuBarTextColorMode = current,
+        customHex: String = persistedCustomHex()
+    ) -> NSColor {
+        switch mode {
+        case .styleDefault: return defaultColor
+        case .system: return .secondaryLabelColor
+        case .white: return NSColor.white.withAlphaComponent(0.72)
+        case .black: return NSColor.black.withAlphaComponent(0.65)
+        case .custom:
+            return (nsColor(fromHex: customHex) ?? defaultColor).withAlphaComponent(0.72)
+        }
+    }
+
+    static func resolvedSwiftUIColor(
+        defaultColor: Color,
+        mode: MenuBarTextColorMode,
+        customHex: String
+    ) -> Color {
+        switch mode {
+        case .styleDefault: return defaultColor
+        case .system: return Theme.tPrimary
+        case .white: return .white
+        case .black: return .black
+        case .custom:
+            return nsColor(fromHex: customHex).map(Color.init(nsColor:)) ?? defaultColor
+        }
+    }
+}
+
 enum MenuBarDensity: String, CaseIterable, Identifiable {
     case full
     case lowest
@@ -852,10 +952,11 @@ enum MenuBarTitleRenderer {
 
     private static func appendValue(_ metric: MenuBarMetric, color: NSColor,
                                     to title: NSMutableAttributedString) {
+        let resolved = MenuBarTextColorMode.resolvedNSColor(defaultColor: color)
         title.append(NSAttributedString(string: metric.value, attributes: [
             .font: valueFont,
             .baselineOffset: 1,
-            .foregroundColor: metric.stale ? textColor(color, opacity: staleAlpha) : color,
+            .foregroundColor: metric.stale ? textColor(resolved, opacity: staleAlpha) : resolved,
         ]))
     }
 
@@ -938,9 +1039,10 @@ enum MenuBarTitleRenderer {
 
     private static func appendSeparator(_ value: String, to title: NSMutableAttributedString,
                                         color: NSColor = .secondaryLabelColor) {
+        let resolved = MenuBarTextColorMode.resolvedSeparatorNSColor(defaultColor: color)
         title.append(NSAttributedString(string: value, attributes: [
             .font: valueFont,
-            .foregroundColor: color,
+            .foregroundColor: resolved,
         ]))
     }
 
@@ -965,6 +1067,8 @@ struct MenuBarStylePreview: View {
     var content: MenuBarContent = .quota
     var tokenPeriod: MenuBarTokenPeriod = .today
     var tokenSources: [MenuBarTokenSource] = [.claude, .codex]
+    var textColorMode: MenuBarTextColorMode = .styleDefault
+    var customTextHex: String = MenuBarTextColorMode.defaultCustomHex
 
     private struct Sample: Identifiable {
         var kind: MenuBarMetricKind
@@ -1050,7 +1154,16 @@ struct MenuBarStylePreview: View {
     private var textSamples: some View {
         if density != .icon {
             ForEach(visibleSamples.indices, id: \.self) { index in
-                if index > 0 { Text("·").foregroundStyle(Theme.tTertiary) }
+                if index > 0 {
+                    let separatorColor: Color = textColorMode == .styleDefault
+                        ? Theme.tTertiary
+                        : MenuBarTextColorMode.resolvedSwiftUIColor(
+                            defaultColor: Theme.tTertiary,
+                            mode: textColorMode,
+                            customHex: customTextHex
+                        ).opacity(0.72)
+                    Text("·").foregroundStyle(separatorColor)
+                }
                 value(visibleSamples[index])
             }
         }
@@ -1059,7 +1172,7 @@ struct MenuBarStylePreview: View {
     @ViewBuilder
     private var brandMark: some View {
         if style == .system {
-            Image(nsImage: MenuBarArtwork.brand(color: .white))
+            templateImage(MenuBarArtwork.brand())
         } else {
             Image(nsImage: MenuBarArtwork.signature())
         }
@@ -1078,7 +1191,13 @@ struct MenuBarStylePreview: View {
               : MenuBarArtwork.gauge(remaining: Double(sample.value), color: sample.kind.nsColor,
                                      window: sample.kind.window, size: size))
         if showValue {
-            Text(sample.value).foregroundStyle(Theme.tSecondary)
+            Text(sample.value).foregroundStyle(
+                MenuBarTextColorMode.resolvedSwiftUIColor(
+                    defaultColor: Theme.tSecondary,
+                    mode: textColorMode,
+                    customHex: customTextHex
+                )
+            )
         }
     }
 
@@ -1089,18 +1208,33 @@ struct MenuBarStylePreview: View {
             } else {
                 Circle().fill(sample.kind.themeColor).frame(width: 5, height: 5)
             }
-            Text(sample.value).foregroundStyle(Theme.tSecondary)
+            Text(sample.value).foregroundStyle(
+                MenuBarTextColorMode.resolvedSwiftUIColor(
+                    defaultColor: Theme.tSecondary,
+                    mode: textColorMode,
+                    customHex: customTextHex
+                )
+            )
         }
     }
 
     @ViewBuilder
     private func value(_ sample: Sample) -> some View {
-        if style == .system {
-            Text(sample.value).foregroundStyle(.white)
-        } else if style == .artistic || style == .palm {
-            Text(sample.value).foregroundStyle(Theme.tSecondary)
-        } else {
-            Text(sample.value).foregroundStyle(sample.kind.themeColor)
-        }
+        let baseColor: Color = {
+            if style == .system {
+                return Theme.tPrimary
+            } else if style == .artistic || style == .palm {
+                return Theme.tSecondary
+            } else {
+                return sample.kind.themeColor
+            }
+        }()
+        Text(sample.value).foregroundStyle(
+            MenuBarTextColorMode.resolvedSwiftUIColor(
+                defaultColor: baseColor,
+                mode: textColorMode,
+                customHex: customTextHex
+            )
+        )
     }
 }

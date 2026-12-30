@@ -11606,7 +11606,14 @@ def _grok_bot_helper_path():
         path = _expand_path(configured)
         return path if path and os.path.isfile(path) and os.access(path, os.X_OK) else None
     if sys.platform == "darwin":
-        app = "/Applications/Tokei.app/Contents/MacOS/Tokei"
+        apps = [
+            "/Applications/Tokei Pulse.app/Contents/MacOS/Tokei",
+            "/Applications/Tokei.app/Contents/MacOS/Tokei",
+        ]
+        app = next((path for path in apps
+                    if os.path.isfile(path) and os.access(path, os.X_OK)), None)
+        if app is None:
+            return None
         try:
             # Version 4 adds the resolver. Older apps must never be launched with
             # an unknown argument (which could open their normal UI).

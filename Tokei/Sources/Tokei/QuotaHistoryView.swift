@@ -501,7 +501,7 @@ struct QuotaHistoryView: View {
                 let ratio = min(max(used, 0), 100) / 100
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.white.opacity(0.08))
+                        .fill(Color.primary.opacity(0.09))
                     Capsule()
                         .fill(tint.opacity(0.85))
                         .frame(width: geometry.size.width * ratio)
@@ -1009,7 +1009,7 @@ private struct QuotaDailyChart: View {
         .chartLegend(position: .top, alignment: .trailing, spacing: 10)
         .chartXAxis {
             AxisMarks(values: .stride(by: .day, count: data.strideDays)) { _ in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.06))
+                AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
                 AxisValueLabel(format: .dateTime.month(.twoDigits).day(.twoDigits))
                     .font(.system(size: Theme.fontSize(8.5), design: .monospaced))
                     .foregroundStyle(Theme.tTertiary)
@@ -1017,7 +1017,7 @@ private struct QuotaDailyChart: View {
         }
         .chartYAxis {
             AxisMarks(position: .leading) { value in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
+                AxisGridLine().foregroundStyle(Color.primary.opacity(0.09))
                 AxisValueLabel {
                     if let tokens = value.as(Int.self) {
                         Text(Fmt.human(tokens))
@@ -1083,12 +1083,12 @@ private struct DailyHoverOverlay: View {
         .frame(width: 150, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7)
-                .fill(Color(red: 0.10, green: 0.11, blue: 0.14).opacity(0.96))
-                .shadow(color: Color.black.opacity(0.32), radius: 5, y: 2)
+                .fill(Theme.tooltipBg)
+                .shadow(color: Color.black.opacity(0.22), radius: 5, y: 2)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                .strokeBorder(Theme.hairline, lineWidth: 0.75)
         )
         .offset(x: plot.minX + 6, y: plot.minY + 4)
         .allowsHitTesting(false)
@@ -1231,8 +1231,8 @@ private struct QuotaHistoryChart: View {
         .chartLegend(position: .top, alignment: .trailing, spacing: 10)
         .chartXAxis {
             AxisMarks(values: axisTicks) { value in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.06))
-                AxisTick().foregroundStyle(Color.white.opacity(0.18))
+                AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                AxisTick().foregroundStyle(Color.primary.opacity(0.22))
                 AxisValueLabel(
                     format: end.timeIntervalSince(start) > 3 * 86400
                         ? .dateTime.month(.twoDigits).day(.twoDigits)
@@ -1244,7 +1244,7 @@ private struct QuotaHistoryChart: View {
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { value in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
+                AxisGridLine().foregroundStyle(Color.primary.opacity(0.09))
                 AxisValueLabel {
                     if let number = value.as(Int.self) {
                         Text("\(number)%")
@@ -1330,7 +1330,7 @@ private struct QuotaHoverOverlay: View {
             )
             ZStack(alignment: .topLeading) {
                 Rectangle()
-                    .fill(Color.white.opacity(0.32))
+                    .fill(Color.primary.opacity(0.28))
                     .frame(width: 1, height: plot.height)
                     .position(x: hover.x, y: plot.midY)
                 VStack(alignment: .leading, spacing: 3) {
@@ -1368,12 +1368,12 @@ private struct QuotaHoverOverlay: View {
                 .frame(width: bubbleWidth, alignment: .leading)
                 .background(
                     RoundedRectangle(cornerRadius: 7)
-                        .fill(Color(red: 0.10, green: 0.11, blue: 0.14).opacity(0.96))
-                        .shadow(color: Color.black.opacity(0.32), radius: 5, y: 2)
+                        .fill(Theme.tooltipBg)
+                        .shadow(color: Color.black.opacity(0.22), radius: 5, y: 2)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                        .strokeBorder(Theme.hairline, lineWidth: 0.75)
                 )
                 .offset(x: anchor, y: plot.minY + 4)
                 .allowsHitTesting(false)

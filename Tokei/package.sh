@@ -3,9 +3,16 @@
 set -e
 cd "$(dirname "$0")"
 
-VERSION="$(sed -nE 's/.*releaseTag = "v([^"]+)".*/\1/p' Sources/Tokei/Updater.swift | head -n 1)"
+APP_NAME="$(sed -nE 's/.*displayName = "([^"]+)".*/\1/p' Sources/Tokei/AppMetadata.swift | head -n 1)"
+ASSET_BASENAME="$(sed -nE 's/.*releaseAssetBaseName = "([^"]+)".*/\1/p' Sources/Tokei/AppMetadata.swift | head -n 1)"
+VERSION="$(sed -nE 's/.*version = "([^"]+)".*/\1/p' Sources/Tokei/AppMetadata.swift | head -n 1)"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "无法从 Updater.swift 读取版本号" >&2
+    echo "无法从 AppMetadata.swift 读取版本号" >&2
+    exit 1
+fi
+if [[ ! "$APP_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9\ -]*$ ]] \
+    || [[ ! "$ASSET_BASENAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; then
+    echo "应用名称或发布资产名格式无效" >&2
     exit 1
 fi
 
@@ -61,7 +68,7 @@ for arch in $ARCHS; do
     swift build -c release --arch "$arch" --scratch-path ".build/package-$arch" --jobs "$BUILD_JOBS"
 done
 
-APP="Tokei.app"
+APP="${APP_NAME}.app"
 PROJ_DIR="$(dirname "$(pwd)")"
 
 rm -rf "$APP"
@@ -103,8 +110,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Tokei</string>
-    <key>CFBundleDisplayName</key><string>Tokei</string>
+    <key>CFBundleName</key><string>${APP_NAME}</string>
+    <key>CFBundleDisplayName</key><string>${APP_NAME}</string>
     <key>CFBundleIdentifier</key><string>com.tokei.app</string>
     <key>CFBundleVersion</key><string>${VERSION}</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
@@ -157,7 +164,7 @@ echo "Built: $(pwd)/$APP"
 
 # 打包 DMG（含自定义背景 + 图标布局）
 if command -v hdiutil &>/dev/null; then
-    DMG="Tokei.dmg"
+    DMG="${ASSET_BASENAME}.dmg"
     rm -f "$DMG"
 
     # 生成背景图
@@ -175,19 +182,19 @@ if command -v hdiutil &>/dev/null; then
     ln -s /Applications "$MOUNT_DIR/Applications"
 
     # 安装说明（可复制的 xattr 命令）
-    cat > "$MOUNT_DIR/安装说明.txt" <<'INSTALL'
-Tokei 安装说明
+    cat > "$MOUNT_DIR/安装说明.txt" <<INSTALL
+${APP_NAME} 安装说明
 ==============
 
-1. 将 Tokei.app 拖入 Applications 文件夹
+1. 将 ${APP} 拖入 Applications 文件夹
 
 2. 首次打开如被 macOS 拦截，请在终端运行:
 
-   sudo xattr -rd com.apple.quarantine /Applications/Tokei.app
+   sudo xattr -rd com.apple.quarantine /Applications/${APP}
 
-3. 重新打开 Tokei.app 即可
+3. 重新打开 ${APP} 即可
 
-更多信息: https://tokei.lanshuagent.com
+更多信息: https://github.com/byteStackForge/tokei
 INSTALL
 
     # 复制背景图到隐藏目录
@@ -196,7 +203,7 @@ INSTALL
         cp "$BG_IMG" "$MOUNT_DIR/.background/bg.png"
     fi
 
-    hdiutil create -volname "Tokei" -srcfolder "$MOUNT_DIR" -ov -format UDRW "$TMP_DMG" 2>/dev/null
+    hdiutil create -volname "$APP_NAME" -srcfolder "$MOUNT_DIR" -ov -format UDRW "$TMP_DMG" 2>/dev/null
     rm -rf "$MOUNT_DIR"
 
     # 挂载并用 AppleScript 设置窗口样式
@@ -218,9 +225,12 @@ INSTALL
     fi
 
     if [ "${TOKEI_SKIP_DMG_STYLE:-0}" != 1 ] && [ -n "$VOLUME_PATH" ] && [ -f "$VOLUME_PATH/.background/bg.png" ]; then
-        osascript <<'APPLE' || true
+        osascript - "$APP_NAME" "$APP" <<'APPLE' || true
+on run argv
+    set volumeName to item 1 of argv
+    set appFileName to item 2 of argv
 tell application "Finder"
-    tell disk "Tokei"
+    tell disk volumeName
         open
         set current view of container window to icon view
         set toolbar visible of container window to false
@@ -230,7 +240,7 @@ tell application "Finder"
         set arrangement of theViewOptions to not arranged
         set icon size of theViewOptions to 80
         set background picture of theViewOptions to file ".background:bg.png"
-        set position of item "Tokei.app" of container window to {150, 175}
+        set position of item appFileName of container window to {150, 175}
         set position of item "Applications" of container window to {510, 175}
         set position of item "安装说明.txt" of container window to {150, 310}
         close
@@ -239,6 +249,7 @@ tell application "Finder"
         close
     end tell
 end tell
+end run
 APPLE
     fi
 

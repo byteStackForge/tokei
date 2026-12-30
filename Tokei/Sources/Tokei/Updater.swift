@@ -16,17 +16,28 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         }
     }
 
-    static let releaseTag = "v1.0.68"
+    static let releaseTag = AppMetadata.version
     static let isLocalBuild = Bundle.main.object(forInfoDictionaryKey: "TokeiLocalBuild") as? Bool ?? false
     static let automaticCheckInterval: TimeInterval = 6 * 3600
     @Published var state: State = .idle
 
-    private let apiURLs = [
-        URL(string: "https://dl.lanshuagent.com/tokei/latest.json")!,
-        URL(string: "https://api.github.com/repos/cclank/tokei/releases/latest")!,
-    ]
+    private enum MetadataStage {
+        case githubWeb, githubAPI, giteeAPI
+
+        var url: URL {
+            switch self {
+            case .githubWeb: return AppMetadata.githubLatestWebURL
+            case .githubAPI: return AppMetadata.githubLatestAPIURL
+            case .giteeAPI: return AppMetadata.giteeLatestAPIURL
+            }
+        }
+    }
+
     private var downloadTask: URLSessionDownloadTask?
+    private var checksumTask: URLSessionDataTask?
     private var expectedSHA256: String?
+    private var availableRelease: UpdateRelease?
+    private var downloadCandidates: [URL] = []
     private var checkedReleases: [UpdateRelease] = []
     private var sawValidMetadata = false
     private var sawNewerIncompleteRelease = false
@@ -48,18 +59,21 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         }() else { return }
         lastCheckUserInitiated = userInitiated
         state = .checking
+        availableRelease = nil
+        downloadCandidates = []
         checkedReleases = []
         sawValidMetadata = false
         sawNewerIncompleteRelease = false
-        tryCheck(index: 0)
+        tryCheck(stage: .githubWeb)
     }
 
-    private func tryCheck(index: Int) {
-        guard index < apiURLs.count else {
+    private func tryCheck(stage: MetadataStage?) {
+        guard let stage else {
             if let release = UpdateSecurity.newestRelease(
                 in: checkedReleases,
                 newerThan: Self.releaseTag
             ) {
+                availableRelease = release
                 state = .available(release.tag, release.downloadURL, release.sha256)
             } else if sawNewerIncompleteRelease {
                 setTransientState(.failed(L("更新信息不完整")), delay: 5)
@@ -70,37 +84,125 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
             }
             return
         }
-        let apiURL = apiURLs[index]
+        let apiURL = stage.url
         guard UpdateSecurity.isAllowedMetadataURL(apiURL) else {
-            tryCheck(index: index + 1)
+            tryCheck(stage: nextStage(after: stage))
             return
         }
         var req = URLRequest(url: apiURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue(stage == .githubAPI ? "application/vnd.github+json" : "application/json",
+                     forHTTPHeaderField: "Accept")
+        req.setValue(AppMetadata.displayName, forHTTPHeaderField: "User-Agent")
         session.dataTask(with: req) { [weak self] data, response, _ in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
+                      (200..<400).contains(http.statusCode),
                       let responseURL = http.url,
-                      UpdateSecurity.isAllowedMetadataURL(responseURL),
-                      let data = data,
+                      UpdateSecurity.isAllowedMetadataURL(responseURL) else {
+                    self.tryCheck(stage: self.nextStage(after: stage))
+                    return
+                }
+
+                if stage == .githubWeb {
+                    guard let tag = UpdateSecurity.releaseTag(fromResolvedLatestURL: responseURL) else {
+                        self.tryCheck(stage: .githubAPI)
+                        return
+                    }
+                    self.sawValidMetadata = true
+                    self.resolveRelease(tag: tag, json: nil, stage: stage) { resolved in
+                        self.tryCheck(stage: resolved ? .giteeAPI : .githubAPI)
+                    }
+                    return
+                }
+
+                guard let data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tag = UpdateSecurity.releaseTag(from: json) else {
-                    self.tryCheck(index: index + 1)
+                    self.tryCheck(stage: self.nextStage(after: stage))
                     return
                 }
                 self.sawValidMetadata = true
-                if UpdateSecurity.isNewerVersion(tag, than: Self.releaseTag) {
-                    if let release = UpdateSecurity.validatedRelease(from: json) {
-                        self.checkedReleases.append(release)
-                    } else {
-                        self.sawNewerIncompleteRelease = true
-                    }
+                self.resolveRelease(tag: tag, json: json, stage: stage) { _ in
+                    self.tryCheck(stage: self.nextStage(after: stage))
                 }
-                self.tryCheck(index: index + 1)
             }
         }.resume()
+    }
+
+    private func nextStage(after stage: MetadataStage) -> MetadataStage? {
+        switch stage {
+        case .githubWeb: return .githubAPI
+        case .githubAPI: return .giteeAPI
+        case .giteeAPI: return nil
+        }
+    }
+
+    private func resolveRelease(
+        tag: String,
+        json: [String: Any]?,
+        stage: MetadataStage,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard UpdateSecurity.isNewerVersion(tag, than: Self.releaseTag) else {
+            completion(true)
+            return
+        }
+        if let json, let release = UpdateSecurity.validatedRelease(from: json) {
+            checkedReleases.append(release)
+            completion(true)
+            return
+        }
+
+        let downloadURL = json.flatMap(UpdateSecurity.dmgAssetURL(from:)) ?? {
+            switch stage {
+            case .giteeAPI: return AppMetadata.giteeDownloadURL(for: tag)
+            case .githubWeb, .githubAPI: return AppMetadata.githubDownloadURL(for: tag)
+            }
+        }()
+        let checksumURL: URL?
+        switch stage {
+        case .giteeAPI: checksumURL = AppMetadata.giteeChecksumURL(for: tag)
+        case .githubWeb, .githubAPI: checksumURL = AppMetadata.githubChecksumURL(for: tag)
+        }
+        guard let downloadURL, let checksumURL,
+              UpdateSecurity.isAllowedDownloadSourceURL(checksumURL) else {
+            sawNewerIncompleteRelease = true
+            completion(false)
+            return
+        }
+
+        var request = URLRequest(
+            url: checksumURL,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 10
+        )
+        request.setValue(AppMetadata.displayName, forHTTPHeaderField: "User-Agent")
+        checksumTask = session.dataTask(with: request) { [weak self] data, response, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.checksumTask = nil
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      let responseURL = http.url,
+                      UpdateSecurity.isAllowedDownloadResponseURL(responseURL),
+                      let data,
+                      data.count <= 4096,
+                      let digest = UpdateSecurity.sha256(fromChecksumData: data),
+                      let release = UpdateSecurity.validatedRelease(
+                          tag: tag,
+                          downloadURL: downloadURL,
+                          sha256: digest
+                      ) else {
+                    self.sawNewerIncompleteRelease = true
+                    completion(false)
+                    return
+                }
+                self.checkedReleases.append(release)
+                completion(true)
+            }
+        }
+        checksumTask?.resume()
     }
 
     private func setTransientState(_ nextState: State, delay: TimeInterval) {
@@ -114,13 +216,30 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     func performUpdate() {
         guard !Self.isLocalBuild || lastCheckUserInitiated else { return }
         guard case .available(_, let url, let sha256) = state,
+              let release = availableRelease,
               UpdateSecurity.isAllowedDownloadSourceURL(url) else {
             state = .failed(L("更新地址不受信任"))
             return
         }
         expectedSHA256 = sha256
+        downloadCandidates = UpdateSecurity.mirroredDownloadURLs(
+            for: release,
+            githubRepository: AppMetadata.githubRepositorySlug,
+            giteeRepository: AppMetadata.giteeRepositorySlug
+        )
         state = .downloading(0)
-        downloadTask = session.downloadTask(with: url)
+        startNextDownload()
+    }
+
+    private func startNextDownload() {
+        guard !downloadCandidates.isEmpty else {
+            failDownload(L("网络不可用"))
+            return
+        }
+        let url = downloadCandidates.removeFirst()
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(AppMetadata.displayName, forHTTPHeaderField: "User-Agent")
+        downloadTask = session.downloadTask(with: request)
         downloadTask?.resume()
     }
 
@@ -150,11 +269,11 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         do {
             actualSHA256 = try UpdateSecurity.sha256(of: location)
         } catch {
-            failDownload(L("更新包校验失败"))
+            retryDownloadOrFail(L("更新包校验失败"))
             return
         }
         guard actualSHA256 == expectedSHA256 else {
-            failDownload(L("更新包校验失败"))
+            retryDownloadOrFail(L("更新包校验失败"))
             return
         }
 
@@ -186,7 +305,8 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
             return
         }
         let isDownload = task.taskIdentifier == downloadTask?.taskIdentifier
-        let isAllowed = isDownload
+        let isChecksum = task.taskIdentifier == checksumTask?.taskIdentifier
+        let isAllowed = isDownload || isChecksum
             ? UpdateSecurity.isAllowedDownloadResponseURL(redirectURL)
             : UpdateSecurity.isAllowedMetadataURL(redirectURL)
         if !isAllowed, isDownload {
@@ -198,20 +318,27 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard task.taskIdentifier == downloadTask?.taskIdentifier else { return }
         if let error = error {
-            expectedSHA256 = nil
             downloadTask = nil
             if case .failed = state { return }
-            state = .failed(error.localizedDescription)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-                if case .failed = self?.state { self?.state = .idle }
-            }
+            retryDownloadOrFail(error.localizedDescription)
         }
+    }
+
+    private func retryDownloadOrFail(_ message: String) {
+        downloadTask = nil
+        guard downloadCandidates.isEmpty else {
+            state = .downloading(0)
+            startNextDownload()
+            return
+        }
+        failDownload(message)
     }
 
     private func failDownload(_ message: String) {
         expectedSHA256 = nil
+        downloadCandidates = []
         downloadTask = nil
-        state = .failed(message)
+        setTransientState(.failed(message), delay: 5)
     }
 
     // MARK: - Install

@@ -1,14 +1,19 @@
 import SwiftUI
 
 struct VisualEffect: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .popover
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
-        v.material = .hudWindow
+        v.material = material
         v.blendingMode = .behindWindow
         v.state = .active
         return v
     }
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {
+        if v.material != material { v.material = material }
+        v.state = .active
+    }
 }
 
 private class PassthroughView: NSView {
@@ -45,21 +50,42 @@ enum Theme {
         PanelFontSize.scaled(points)
     }
 
+    static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+
     static let claude = Color(red: 0.92, green: 0.52, blue: 0.40)   // 柔珊瑚
     static let codex  = Color(red: 0.42, green: 0.68, blue: 0.98)   // 天青
     static let skydive = Color(red: 0.28, green: 0.81, blue: 0.76)
     static let gemini = Color(red: 0.62, green: 0.52, blue: 0.92)   // 薰衣草
-    static let cursor = Color(red: 0.72, green: 0.77, blue: 0.90)   // 光标银蓝
+    static let cursor = adaptive(
+        light: NSColor(red: 0.36, green: 0.45, blue: 0.66, alpha: 1),
+        dark: NSColor(red: 0.72, green: 0.77, blue: 0.90, alpha: 1)
+    )   // 光标银蓝
     static let zed = Color(red: 0.93, green: 0.38, blue: 0.30)      // Zed 珊瑚红
     static let kiro = Color(red: 0.63, green: 0.49, blue: 0.98)
     static let sub2api = Color(red: 0.18, green: 0.78, blue: 0.85)  // API 青
     static let zai = Color(red: 0.38, green: 0.67, blue: 0.98)      // GLM 蓝
-    static let grok   = Color(red: 0.65, green: 0.68, blue: 0.75)   // 冷灰银
+    static let grok = adaptive(
+        light: NSColor(red: 0.38, green: 0.42, blue: 0.50, alpha: 1),
+        dark: NSColor(red: 0.65, green: 0.68, blue: 0.75, alpha: 1)
+    )   // 冷灰银
     static let grokBot = Color(red: 0.95, green: 0.40, blue: 0.64)  // 星莓红
     static let doubaoWork = Color(red: 0.35, green: 0.66, blue: 0.98)
-    static let qoder  = Color(red: 0.90, green: 0.75, blue: 0.35)   // 琥珀金
-    static let qoderwork = Color(red: 0.75, green: 0.65, blue: 0.30)  // 暗琥珀
-    static let qodercli = Color(red: 0.96, green: 0.84, blue: 0.45)  // 亮琥珀
+    static let qoder = adaptive(
+        light: NSColor(red: 0.74, green: 0.55, blue: 0.10, alpha: 1),
+        dark: NSColor(red: 0.90, green: 0.75, blue: 0.35, alpha: 1)
+    )   // 琥珀金
+    static let qoderwork = adaptive(
+        light: NSColor(red: 0.60, green: 0.48, blue: 0.12, alpha: 1),
+        dark: NSColor(red: 0.75, green: 0.65, blue: 0.30, alpha: 1)
+    )  // 暗琥珀
+    static let qodercli = adaptive(
+        light: NSColor(red: 0.76, green: 0.58, blue: 0.12, alpha: 1),
+        dark: NSColor(red: 0.96, green: 0.84, blue: 0.45, alpha: 1)
+    )  // 亮琥珀
     static let qodercliCN = Color(red: 0.98, green: 0.62, blue: 0.35) // 橙珊瑚（国内版）
     static let hermes = Color(red: 0.40, green: 0.82, blue: 0.60)   // 翠绿
     static let zcode = Color(red: 0.52, green: 0.80, blue: 0.34)    // 青柠绿
@@ -72,7 +98,10 @@ enum Theme {
     static let workbuddyAI = Color(red: 0.36, green: 0.66, blue: 0.94) // 国际版蓝
     static let codebuddy = Color(red: 0.46, green: 0.58, blue: 0.96) // CodeBuddy 蓝紫
     static let deepseekHarness = Color(red: 0.18, green: 0.58, blue: 0.94) // 深海蓝
-    static let opencode = Color(red: 0.55, green: 0.75, blue: 0.90) // 天蓝灰
+    static let opencode = adaptive(
+        light: NSColor(red: 0.25, green: 0.50, blue: 0.72, alpha: 1),
+        dark: NSColor(red: 0.55, green: 0.75, blue: 0.90, alpha: 1)
+    ) // 天蓝灰
     static let qwencode = Color(red: 0.48, green: 0.55, blue: 0.95) // 靛蓝
     static let qwenwork = Color(red: 0.24, green: 0.72, blue: 0.68) // 千问青
     static let kimicode = Color(red: 0.20, green: 0.78, blue: 0.66) // 月石青
@@ -96,9 +125,9 @@ enum Theme {
     static let minimax = Color(red: 0.91, green: 0.25, blue: 0.40)  // MiniMax 玫红
 
     static let panelWidth: CGFloat = 322
-    static let cardPadding: CGFloat = 13
-    static let cardRadius: CGFloat = 16
-    static let outerPad: CGFloat = 15
+    static let cardPadding: CGFloat = 15
+    static let cardRadius: CGFloat = 18
+    static let outerPad: CGFloat = 16
 
     static var brand: LinearGradient {
         LinearGradient(colors: [claude.opacity(0.8), claude],
@@ -106,14 +135,53 @@ enum Theme {
     }
 
     static var bg: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.20, green: 0.21, blue: 0.25).opacity(0.92),
-                                Color(red: 0.12, green: 0.13, blue: 0.16).opacity(0.95)],
-                       startPoint: .top, endPoint: .bottom)
+        LinearGradient(
+            colors: [
+                adaptive(
+                    light: NSColor(red: 0.96, green: 0.965, blue: 0.98, alpha: 0.97),
+                    dark: NSColor(red: 0.20, green: 0.21, blue: 0.25, alpha: 0.94)
+                ),
+                adaptive(
+                    light: NSColor(red: 0.92, green: 0.93, blue: 0.955, alpha: 0.98),
+                    dark: NSColor(red: 0.12, green: 0.13, blue: 0.16, alpha: 0.96)
+                ),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
     }
 
-    static let tPrimary   = Color.white.opacity(0.97)
-    static let tSecondary = Color.white.opacity(0.82)
-    static let tTertiary  = Color.white.opacity(0.58)
+    static let tPrimary = adaptive(
+        light: NSColor(white: 0.05, alpha: 0.96),
+        dark: NSColor.white.withAlphaComponent(0.98)
+    )
+    static let tSecondary = adaptive(
+        light: NSColor(white: 0.10, alpha: 0.80),
+        dark: NSColor.white.withAlphaComponent(0.84)
+    )
+    static let tTertiary = adaptive(
+        light: NSColor(white: 0.16, alpha: 0.64),
+        dark: NSColor.white.withAlphaComponent(0.64)
+    )
+    static let surfaceElevated = adaptive(
+        light: NSColor.white.withAlphaComponent(0.68),
+        dark: NSColor.black.withAlphaComponent(0.24)
+    )
+    static let surfaceSubtle = adaptive(
+        light: NSColor.black.withAlphaComponent(0.05),
+        dark: NSColor.white.withAlphaComponent(0.065)
+    )
+    static let settingsSectionBg = adaptive(
+        light: NSColor.white.withAlphaComponent(0.60),
+        dark: NSColor.white.withAlphaComponent(0.065)
+    )
+    static let hairline = adaptive(
+        light: NSColor.black.withAlphaComponent(0.085),
+        dark: NSColor.white.withAlphaComponent(0.10)
+    )
+    static let tooltipBg = adaptive(
+        light: NSColor(white: 0.985, alpha: 0.96),
+        dark: NSColor(red: 0.11, green: 0.12, blue: 0.16, alpha: 0.96)
+    )
 }
 
 // 卡片和分享图共用同一个标题标记。
@@ -154,34 +222,98 @@ struct Card<Content: View>: View {
     var liftsOnHover = true
     @ViewBuilder var content: () -> Content
     @State private var hover = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.panelSurfaceStyle) private var surfaceStyle
+    @Environment(\.panelFloatingGlassAppearance) private var floatingGlass
+
+    private var baseFill: Color {
+        let isLight = colorScheme == .light
+        switch surfaceStyle {
+        case .liquidGlass:
+            return isLight ? Color.white.opacity(0.46) : Color.white.opacity(0.065)
+        case .classicMaterial:
+            return isLight ? Color.white.opacity(0.58) : Color.black.opacity(0.22)
+        case .solid:
+            return isLight ? Color(nsColor: .controlBackgroundColor) : Color.black.opacity(0.28)
+        }
+    }
+
+    private var tintOpacity: Double {
+        let isLight = colorScheme == .light
+        switch surfaceStyle {
+        case .liquidGlass: return isLight ? 0.085 : 0.09
+        case .classicMaterial: return isLight ? 0.075 : 0.08
+        case .solid: return isLight ? 0.06 : 0.08
+        }
+    }
+
+    private var topHighlightOpacity: Double {
+        colorScheme == .light ? 0.42 : (surfaceStyle == .liquidGlass ? 0.09 : 0.05)
+    }
+
+    private var borderColors: [Color] {
+        if colorScheme == .light {
+            return [tint.opacity(0.32), Color.black.opacity(0.08)]
+        }
+        let top = surfaceStyle == .liquidGlass ? tint.opacity(0.44) : tint.opacity(0.38)
+        let bottom = surfaceStyle == .liquidGlass ? Color.white.opacity(0.10) : tint.opacity(0.05)
+        return [top, bottom]
+    }
+
+    private var shadowOpacity: Double {
+        if colorScheme == .light {
+            return hover ? 0.14 : 0.08
+        }
+        return hover ? 0.40 : 0.26
+    }
+
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(Theme.cardPadding)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .fill(Color.black.opacity(0.26))
-                    .overlay {
-                        let surface = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                        if let wash { surface.fill(wash) }
-                        else { surface.fill(tint.opacity(0.08)) }
+            .background {
+                if let floatingGlass {
+                    ZStack {
+                        if #available(macOS 26.0, *) {
+                            FloatingGlassBackdropView(
+                                appearance: floatingGlass,
+                                cornerRadius: Theme.cardRadius
+                            )
+                        } else {
+                            shape.fill(.ultraThinMaterial)
+                        }
+                        if let wash {
+                            shape.fill(wash)
+                        } else {
+                            shape.fill(tint.opacity(colorScheme == .light ? 0.08 : 0.09))
+                        }
                     }
-                    .overlay(alignment: .top) {
-                        RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                            .fill(LinearGradient(
-                                colors: [Color.white.opacity(0.05), .clear],
-                                startPoint: .top, endPoint: .center))
-                    }
-            )
+                    .clipShape(shape)
+                } else {
+                    shape
+                        .fill(baseFill)
+                        .overlay {
+                            if let wash { shape.fill(wash) }
+                            else { shape.fill(tint.opacity(tintOpacity)) }
+                        }
+                        .overlay(alignment: .top) {
+                            shape
+                                .fill(LinearGradient(
+                                    colors: [Color.white.opacity(topHighlightOpacity), .clear],
+                                    startPoint: .top, endPoint: .center))
+                        }
+                }
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                shape
                     .strokeBorder(
-                        LinearGradient(colors: [tint.opacity(0.38), tint.opacity(0.05)],
+                        LinearGradient(colors: borderColors,
                                        startPoint: .topLeading, endPoint: .bottomTrailing),
                         lineWidth: 0.75)
             )
-            .shadow(color: Color.black.opacity(hover ? 0.42 : 0.30),
-                    radius: hover ? 16 : 12, x: 0, y: hover ? 9 : 6)
+            .shadow(color: Color.black.opacity(shadowOpacity),
+                    radius: hover ? 14 : 10, x: 0, y: hover ? 7 : 4)
             .scaleEffect(hover ? 1.012 : 1)
             .onHover { if liftsOnHover { hover = $0 } }
             .animation(.easeOut(duration: 0.18), value: hover)
@@ -246,6 +378,182 @@ struct MiniBar: View {
     }
 }
 
+// MARK: - StatusTrio-inspired Hover & macOS Settings Chrome
+
+private struct PanelHoverHighlightModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    var washInset: CGFloat = 3
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.panelSurfaceStyle) private var surfaceStyle
+    @State private var isHovering = false
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                wash
+                    .padding(-washInset)
+                    .allowsHitTesting(false)
+            }
+            .onHover { isHovering = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovering)
+    }
+
+    @ViewBuilder
+    private var wash: some View {
+        if #available(macOS 26.0, *), surfaceStyle == .liquidGlass {
+            if isHovering && isEnabled {
+                shape.fill(.clear).glassEffect(.regular.interactive(), in: shape)
+            }
+        } else {
+            shape.fill(Color.primary.opacity(isHovering && isEnabled ? 0.08 : 0))
+        }
+    }
+}
+
+extension View {
+    func panelHoverHighlight(cornerRadius: CGFloat = 8, washInset: CGFloat = 3) -> some View {
+        modifier(PanelHoverHighlightModifier(cornerRadius: cornerRadius, washInset: washInset))
+    }
+}
+
+struct PanelHoverButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = 8
+    var washInset: CGFloat = 3
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .panelHoverHighlight(cornerRadius: cornerRadius, washInset: washInset)
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
+
+extension ButtonStyle where Self == PanelHoverButtonStyle {
+    static var panelHover: PanelHoverButtonStyle { PanelHoverButtonStyle() }
+}
+
+struct TokeiSettingsIcon: View {
+    let symbol: String
+    var tint: Color = .accentColor
+    var size: CGFloat = 24
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            .fill(tint.gradient)
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.50, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+struct TokeiSettingsDivider: View {
+    var inset: CGFloat = 50
+
+    var body: some View {
+        Rectangle()
+            .fill(Theme.hairline)
+            .frame(height: 0.75)
+            .padding(.leading, inset)
+    }
+}
+
+struct TokeiSettingsRow<Trailing: View>: View {
+    let symbol: String
+    var tint: Color = .accentColor
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            TokeiSettingsIcon(symbol: symbol, tint: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: Theme.fontSize(12.5)))
+                    .panelBodyWeight()
+                    .foregroundStyle(Theme.tPrimary)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: Theme.fontSize(10.5)))
+                        .foregroundStyle(Theme.tTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 12)
+            trailing()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}
+
+struct TokeiSettingsGroup<Content: View>: View {
+    var title: String? = nil
+    var footnote: String? = nil
+    @ViewBuilder var content: () -> Content
+    @Environment(\.panelFloatingGlassAppearance) private var floatingGlass
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if let title {
+                Text(title)
+                    .font(.system(size: Theme.fontSize(11.5)))
+                    .panelTitleWeight()
+                    .foregroundStyle(Theme.tSecondary)
+                    .padding(.horizontal, 4)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: floatingGlass == nil ? 14 : 18, style: .continuous)
+                if let floatingGlass {
+                    Group {
+                        if #available(macOS 26.0, *) {
+                            FloatingGlassBackdropView(appearance: floatingGlass, cornerRadius: 18)
+                        } else {
+                            shape.fill(.ultraThinMaterial)
+                        }
+                    }
+                    .clipShape(shape)
+                    .overlay(
+                        shape.strokeBorder(
+                            colorScheme == .light ? Color.black.opacity(0.10) : Color.white.opacity(0.12),
+                            lineWidth: 0.75
+                        )
+                    )
+                    .shadow(
+                        color: Color.black.opacity(colorScheme == .light ? 0.10 : 0.22),
+                        radius: 10, x: 0, y: 3
+                    )
+                } else {
+                    shape
+                        .fill(Theme.settingsSectionBg)
+                        .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 0.75))
+                }
+            }
+            if let footnote, !footnote.isEmpty {
+                Text(footnote)
+                    .font(.system(size: Theme.fontSize(10.5)))
+                    .foregroundStyle(Theme.tTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
 // 排行条:细 Capsule + 中性轨道,对数刻度。模型/项目共用。
 struct StatBar: View {
     var name: String
@@ -255,18 +563,21 @@ struct StatBar: View {
     var maxTokens: Double
     var tint: Color
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(name).font(.system(size: Theme.fontSize(11), weight: .medium))
+                Text(name).font(.system(size: Theme.fontSize(12)))
+                    .panelBodyWeight()
                     .foregroundStyle(Theme.tPrimary).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(Fmt.human(tokens)).font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                Text(Fmt.human(tokens)).font(.system(size: Theme.fontSize(10.5), design: .monospaced))
+                    .panelCaptionWeight()
                     .foregroundStyle(Theme.tTertiary)
                 Group {
                     if let cost { Text(nativeMoney(cost, cost_cny)) }
                     else { Text("—").help(L("明细与汇总有差异")) }
                 }
-                .font(.system(size: Theme.fontSize(10), weight: .semibold, design: .monospaced))
+                .font(.system(size: Theme.fontSize(11), design: .monospaced))
+                .panelTitleWeight()
                 .foregroundStyle(Theme.tSecondary)
             }
             GeometryReader { geo in
@@ -291,23 +602,27 @@ struct MetricCell: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: Theme.fontSize(9.5), weight: .bold))
+                .font(.system(size: Theme.fontSize(10), weight: .bold))
                 .foregroundStyle(tint)
-                .frame(width: 21, height: 21)
-                .background(Circle().fill(tint.opacity(0.10)))
-            VStack(alignment: .leading, spacing: 1) {
+                .frame(width: 23, height: 23)
+                .background(Circle().fill(tint.opacity(0.12)))
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 3) {
                     Text(label)
-                        .font(.system(size: Theme.fontSize(9.5)))
+                        .font(.system(size: Theme.fontSize(10)))
+                        .panelCaptionWeight()
                     if help != nil {
                         Image(systemName: "info.circle")
-                            .font(.system(size: Theme.fontSize(8)))
+                            .font(.system(size: Theme.fontSize(8.5)))
                     }
                 }
                 .foregroundStyle(Theme.tTertiary)
                 Text(value)
-                    .font(.system(size: Theme.fontSize(12.5), weight: .semibold, design: .monospaced))
+                    .font(.system(size: Theme.fontSize(13), design: .monospaced))
+                    .panelTitleWeight()
                     .foregroundStyle(Theme.tPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
             }
             Spacer(minLength: 0)
         }
@@ -329,13 +644,15 @@ struct RingMetricCell: View {
                     .stroke(tint.gradient, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
-            .frame(width: 21, height: 21)
-            VStack(alignment: .leading, spacing: 1) {
+            .frame(width: 23, height: 23)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                    .font(.system(size: Theme.fontSize(9.5)))
+                    .font(.system(size: Theme.fontSize(10)))
+                    .panelCaptionWeight()
                     .foregroundStyle(Theme.tTertiary)
                 Text("\(Int(value.rounded()))%")
-                    .font(.system(size: Theme.fontSize(12.5), weight: .semibold, design: .monospaced))
+                    .font(.system(size: Theme.fontSize(13), design: .monospaced))
+                    .panelTitleWeight()
                     .foregroundStyle(Theme.tPrimary)
             }
             Spacer(minLength: 0)
@@ -352,11 +669,13 @@ struct CostHeadline: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Text(value)
-                .font(.system(size: Theme.fontSize(23), weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .font(.system(size: Theme.fontSize(24), design: .rounded))
+                .panelTitleWeight()
+                .foregroundStyle(Theme.tPrimary)
                 .contentTransition(.numericText())
             Text(caption)
-                .font(.system(size: Theme.fontSize(10)))
+                .font(.system(size: Theme.fontSize(10.5)))
+                .panelCaptionWeight()
                 .foregroundStyle(Theme.tTertiary)
             Spacer(minLength: 0)
         }
@@ -385,18 +704,19 @@ struct SegmentedTabs: View {
                 Text(k.label)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .font(.system(size: Theme.fontSize(12), weight: on ? .semibold : .regular))
+                    .font(.system(size: Theme.fontSize(12)))
+                    .panelTitleWeight(active: on)
                     .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
                     .background {
                         if on {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(.ultraThinMaterial)
+                                .fill(Theme.surfaceElevated)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
-                                .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+                                        .strokeBorder(Theme.hairline, lineWidth: 0.75))
+                                .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
                                 .matchedGeometryEffect(id: "seg", in: ns)
                         }
                     }
@@ -435,9 +755,10 @@ struct SegmentedTabs: View {
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.055))
         )
+        .floatingGlassBlock(cornerRadius: 13, horizontalPadding: 3, verticalPadding: 3)
         .onChange(of: sel) { value in
             guard highlighted != value else { return }
             highlighted = value
@@ -451,27 +772,23 @@ struct IconButton: View {
     var label: String
     var compact = false
     var action: () -> Void
-    @State private var hover = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: Theme.fontSize(compact ? 12 : 10), weight: .semibold))
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: Theme.fontSize(compact ? 12 : 10.5), weight: .semibold))
                 if !compact {
-                    Text(label).font(.system(size: Theme.fontSize(11), weight: .medium))
+                    Text(label)
+                        .font(.system(size: Theme.fontSize(11.5)))
+                        .panelBodyWeight()
                 }
             }
-            .foregroundStyle(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(hover ? 0.10 : 0))
-            )
+            .foregroundStyle(Theme.tSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.panelHover)
         .accessibilityLabel(Text(label))
         .help(label)
-        .onHover { hover = $0 }
     }
 }

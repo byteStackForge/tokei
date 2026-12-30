@@ -65,6 +65,7 @@ public enum UpdateInstaller {
     BACKUP_PATH="$5"
     MOUNTED=0
     OLD_MOVED=0
+    SOURCE_APP=""
 
     cleanup() {
         if [ "$MOUNTED" -eq 1 ]; then
@@ -113,11 +114,15 @@ public enum UpdateInstaller {
     /bin/mkdir -p "$MOUNT_DIR" || fail
     /usr/bin/hdiutil attach "$DMG_PATH" -nobrowse -quiet -readonly -mountpoint "$MOUNT_DIR" || fail
     MOUNTED=1
-    validate_app "$MOUNT_DIR/Tokei.app" || fail
+    CANDIDATE_APPS=("$MOUNT_DIR"/*.app)
+    [ "${#CANDIDATE_APPS[@]}" -eq 1 ] || fail
+    [ -d "${CANDIDATE_APPS[0]}" ] || fail
+    SOURCE_APP="${CANDIDATE_APPS[0]}"
+    validate_app "$SOURCE_APP" || fail
     [ ! -e "$BACKUP_PATH" ] || /bin/rm -rf "$BACKUP_PATH" || fail
     /bin/mv "$APP_PATH" "$BACKUP_PATH" || fail
     OLD_MOVED=1
-    /bin/cp -R "$MOUNT_DIR/Tokei.app" "$APP_PATH" || fail
+    /bin/cp -R "$SOURCE_APP" "$APP_PATH" || fail
     /usr/bin/xattr -cr "$APP_PATH" >/dev/null 2>&1 || true
     validate_app "$APP_PATH" || fail
     if ! /usr/bin/hdiutil detach "$MOUNT_DIR" -quiet >/dev/null 2>&1; then
@@ -142,20 +147,36 @@ public enum ShellEscaping {
 public enum UpdateSecurity {
     private static let metadataHosts: Set<String> = [
         "api.github.com",
-        "dl.lanshuagent.com",
+        "github.com",
+        "gitee.com",
     ]
     private static let downloadSourceHosts: Set<String> = [
-        "dl.lanshuagent.com",
         "github.com",
+        "gitee.com",
     ]
     private static let downloadRedirectHosts: Set<String> = [
         "release-assets.githubusercontent.com",
+        "foruda.gitee.com",
     ]
 
     public static func releaseTag(from json: [String: Any]) -> String? {
         guard let raw = (json["tag_name"] ?? json["version"]) as? String else { return nil }
         let tag = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return tag.isEmpty ? nil : tag
+    }
+
+    public static func releaseTag(fromResolvedLatestURL url: URL) -> String? {
+        guard isAllowedMetadataURL(url), url.host?.lowercased() == "github.com" else {
+            return nil
+        }
+        let components = url.pathComponents.filter { $0 != "/" }
+        guard components.count >= 2,
+              components[components.count - 2] == "tag",
+              let rawTag = components.last,
+              !rawTag.isEmpty else {
+            return nil
+        }
+        return rawTag.removingPercentEncoding ?? rawTag
     }
 
     public static func isNewerVersion(_ remote: String, than local: String) -> Bool {
@@ -189,7 +210,7 @@ public enum UpdateSecurity {
         let digestString: String?
         if let assets = json["assets"] as? [[String: Any]],
            let asset = assets.first(where: isDMGAsset) {
-            urlString = asset["browser_download_url"] as? String
+            urlString = (asset["browser_download_url"] ?? asset["download_url"] ?? asset["url"]) as? String
             digestString = (asset["digest"] ?? asset["sha256"]) as? String
         } else {
             urlString = (json["download_url"] ?? json["url"]) as? String
@@ -198,12 +219,85 @@ public enum UpdateSecurity {
 
         guard let rawURL = urlString,
               let url = URL(string: rawURL),
-              isAllowedDownloadSourceURL(url),
-              url.pathExtension.lowercased() == "dmg",
               let digest = normalizedSHA256(digestString) else {
             return nil
         }
-        return UpdateRelease(tag: tag, downloadURL: url, sha256: digest)
+        return validatedRelease(tag: tag, downloadURL: url, sha256: digest)
+    }
+
+    public static func validatedRelease(
+        tag: String,
+        downloadURL: URL,
+        sha256: String
+    ) -> UpdateRelease? {
+        guard isAllowedDownloadSourceURL(downloadURL),
+              downloadURL.pathExtension.lowercased() == "dmg",
+              let digest = normalizedSHA256(sha256) else {
+            return nil
+        }
+        return UpdateRelease(tag: tag, downloadURL: downloadURL, sha256: digest)
+    }
+
+    public static func mirroredDownloadURLs(
+        for release: UpdateRelease,
+        githubRepository: String,
+        giteeRepository: String
+    ) -> [URL] {
+        guard let encodedTag = encodePathComponent(release.tag),
+              let encodedAsset = encodePathComponent(release.downloadURL.lastPathComponent) else {
+            return [release.downloadURL]
+        }
+        let githubURL = URL(
+            string: "https://github.com/\(githubRepository)/releases/download/\(encodedTag)/\(encodedAsset)"
+        )
+        let giteeURL = URL(
+            string: "https://gitee.com/\(giteeRepository)/releases/download/\(encodedTag)/\(encodedAsset)"
+        )
+        let primaryHost = release.downloadURL.host?.lowercased()
+        let ordered = primaryHost == "gitee.com"
+            ? [release.downloadURL, giteeURL, githubURL]
+            : [release.downloadURL, githubURL, giteeURL]
+        var seen = Set<String>()
+        return ordered.compactMap { candidate in
+            guard let candidate,
+                  isAllowedDownloadSourceURL(candidate),
+                  seen.insert(candidate.absoluteString).inserted else {
+                return nil
+            }
+            return candidate
+        }
+    }
+
+    public static func sha256(fromChecksumData data: Data) -> String? {
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let firstField = trimmed.split(
+                omittingEmptySubsequences: true,
+                whereSeparator: { $0 == " " || $0 == "\t" }
+            ).first.map(String.init)
+            if let digest = normalizedSHA256(firstField) {
+                return digest
+            }
+        }
+        return nil
+    }
+
+    public static func dmgAssetURL(from json: [String: Any]) -> URL? {
+        guard let assets = json["assets"] as? [[String: Any]],
+              let asset = assets.first(where: isDMGAsset) else {
+            return nil
+        }
+        for key in ["browser_download_url", "download_url", "url"] {
+            if let rawURL = asset[key] as? String,
+               let url = URL(string: rawURL),
+               isAllowedDownloadSourceURL(url),
+               url.pathExtension.lowercased() == "dmg" {
+                return url
+            }
+        }
+        return nil
     }
 
     public static func isAllowedMetadataURL(_ url: URL) -> Bool {
@@ -251,11 +345,18 @@ public enum UpdateSecurity {
         if let name = asset["name"] as? String, name.lowercased().hasSuffix(".dmg") {
             return true
         }
-        guard let rawURL = asset["browser_download_url"] as? String,
-              let url = URL(string: rawURL) else {
-            return false
+        for key in ["browser_download_url", "download_url", "url"] {
+            guard let rawURL = asset[key] as? String,
+                  let url = URL(string: rawURL) else { continue }
+            return url.pathExtension.lowercased() == "dmg"
         }
-        return url.pathExtension.lowercased() == "dmg"
+        return false
+    }
+
+    private static func encodePathComponent(_ value: String) -> String? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed)
     }
 
     private static func versionParts(_ raw: String) -> [Int]? {

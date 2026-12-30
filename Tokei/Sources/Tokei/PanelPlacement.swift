@@ -123,20 +123,36 @@ final class PanelLayoutContext: ObservableObject {
 
     /// 面板当前停在哪一页（PanelView 报告，值由 App 解释）。
     ///
-    /// 卡片不超过两张时首页是 322 的窄版，而设置、额度曲线要 640，数据面板、项目要 420。
-    /// 画布在打开前按当前页量好；开着的时候只有「换页并且宽度变了」才需要重新摆放
-    /// 弹窗（issue #105）。切页签、刷新数据宽度都不变，照旧是固定画布（issue #97）。
-    private(set) var page = "cards"
+    /// 切到不同顶层页面时同时按目标页的宽度与自然高度实时贴合；
+    /// 同页内切时间范围、后台刷新仍保持固定画布，避免频繁抖动。
+    @Published private(set) var page = "cards"
+    @Published private(set) var openGeneration = 0
+    @Published private(set) var settingsTab = "appearance"
     var onPageWidthChange: (() -> Void)?
 
-    init(contentSize: CGSize = PanelPlacement.provisionalSize) {
+    init(contentSize: CGSize = PanelPlacement.provisionalSize, initialPage: String = "cards") {
         self.contentSize = contentSize
+        self.page = initialPage
     }
 
     func pageDidChange(_ page: String, width: CGFloat) {
         guard page != self.page else { return }
         self.page = page
-        guard abs(width - contentSize.width) > 0.5 else { return }
+        onPageWidthChange?()
+    }
+
+    func setPageForOpen(_ page: String) {
+        self.page = page
+        openGeneration &+= 1
+    }
+
+    func selectSettingsTab(_ tab: String) {
+        guard tab != settingsTab else { return }
+        settingsTab = tab
+        onPageWidthChange?()
+    }
+
+    func requestRefit() {
         onPageWidthChange?()
     }
 

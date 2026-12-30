@@ -1,15 +1,26 @@
 import SwiftUI
 
 struct HeatmapFill: View {
-    static let colors: [Color] = [
-        Color.primary.opacity(0.04),                     // L0: 无活动
+    static let darkColors: [Color] = [
+        Color.white.opacity(0.05),                       // L0: 无活动
         Color(red: 0.45, green: 0.32, blue: 0.22),       // L1: 暗棕
         Color(red: 0.72, green: 0.42, blue: 0.25),       // L2: 暖铜
         Color(red: 0.90, green: 0.55, blue: 0.30),       // L3: 亮橙
         Color(red: 0.98, green: 0.72, blue: 0.35),       // L4: 金黄
     ]
 
+    static let lightColors: [Color] = [
+        Color.black.opacity(0.06),                       // L0: 无活动
+        Color(red: 0.96, green: 0.80, blue: 0.66),       // L1: 浅杏
+        Color(red: 0.94, green: 0.63, blue: 0.43),       // L2: 暖橘
+        Color(red: 0.88, green: 0.45, blue: 0.24),       // L3: 焦橙
+        Color(red: 0.78, green: 0.31, blue: 0.14),       // L4: 深琥珀
+    ]
+
+    static var colors: [Color] { darkColors }
+
     private let paths: [Path]
+    @Environment(\.colorScheme) private var colorScheme
 
     init(layout: HeatmapGridLayout, level: (String?) -> Int) {
         var paths = Array(repeating: Path(), count: Self.colors.count)
@@ -22,9 +33,10 @@ struct HeatmapFill: View {
     }
 
     var body: some View {
+        let palette = colorScheme == .light ? Self.lightColors : Self.darkColors
         Canvas { context, _ in
             for (level, path) in paths.enumerated() where !path.isEmpty {
-                context.fill(path, with: .color(Self.colors[level]))
+                context.fill(path, with: .color(palette[level]))
             }
         }
     }

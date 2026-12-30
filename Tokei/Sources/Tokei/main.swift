@@ -31,6 +31,7 @@ final class Store: ObservableObject {
     lazy var syncManager = SyncManager()
     let quotaHistory: QuotaHistoryStore
     let antigravityNotifier: AntigravityRecoveryNotifier
+    let projectTrail = ProjectTrailStore()
     private let offline: Bool
     let keepAwake = KeepAwake()
     let sitReminder = SitReminder()
@@ -382,16 +383,21 @@ final class Store: ObservableObject {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = Store()
     let panelLayout = PanelLayoutContext()
     var statusItem: NSStatusItem!
-    var popover = NSPopover()
+    var menuPanel: TokeiMenuPanel!
     private var annualPanel: AnnualReviewPanel?
     private var startsInReview = startWithAnnualReview
+    private var pendingExplicitInitialMode = hasExplicitInitialMode
     /// 每次右键现建，跟随当前界面语言。
     var statusMenu: NSMenu {
         let menu = NSMenu()
+        let relaunchItem = NSMenuItem(title: L("重新启动"), action: #selector(relaunchApp), keyEquivalent: "r")
+        relaunchItem.target = self
+        menu.addItem(relaunchItem)
+        menu.addItem(.separator())
         let quitItem = NSMenuItem(title: L("退出"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -403,10 +409,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     static let idleRefreshInterval: TimeInterval = 30
     static let visibleRefreshInterval: TimeInterval = 10
     var globalMouseMonitor: Any?
+    private var localKeyMonitor: Any?
     weak var popoverAnchorButton: NSStatusBarButton?
-    private let popoverAnchor = PopoverAnchor()
     private var anchorWindowObservers: [NSObjectProtocol] = []
     private var anchorSpaceObserver: NSObjectProtocol?
+    @MainActor private lazy var spaceTransitionMonitor = SpaceTransitionMonitor()
+    private var popoverWindowObservers: [NSObjectProtocol] = []
+    private var popoverWorkspaceObservers: [NSObjectProtocol] = []
+    private var appearanceObserver: NSObjectProtocol?
+    private var accessibilityObserver: NSObjectProtocol?
+    private var activeMenuTrackingDepth = 0
     private var lastAntigravityCheckAt = Date.distantPast
     private var menuBarCycleObserver: AnyCancellable?
     private var measurementObservers = Set<AnyCancellable>()
@@ -451,31 +463,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self?.updateStatusTitle()
             }
 
-        if startsInReview {
-            // The direct preview returns to the dashboard on its first Back.
-            panelLayout.pageDidChange(PanelView.initialMode.rawValue, width: panelLayout.contentSize.width)
+        if startsInReview || pendingExplicitInitialMode {
+            panelLayout.setPageForOpen(PanelView.initialMode.rawValue)
+        } else {
+            let initialPage = PanelLandingPage.resolvedPageOnOpen(currentPage: nil)
+            panelLayout.setPageForOpen(initialPage.rawValue)
         }
         let host = NSHostingController(rootView: PanelView(
             store: store,
             layout: panelLayout,
             onOpenReview: { [weak self] year in self?.presentAnnualReview(year) }
         ))
-        // 页面切换只改变固定画布内部内容，禁止 preferredContentSize 驱动
-        // NSPopover 在全屏 Space 中重新选择屏幕和锚点。
         host.sizingOptions = []
-        popover.contentViewController = host
-        // SwiftUI 的 colorScheme 不会改变 AppKit 绘制的箭头；外壳也跟随深色面板。
-        popover.appearance = NSAppearance(named: .darkAqua)
-        popover.contentSize = panelLayout.contentSize
+        let panel = MainActor.assumeIsolated {
+            let created = TokeiMenuPanel(hostingController: host)
+            created.onDidShow = { [weak self] in
+                self?.handlePanelDidShow()
+            }
+            created.onDidClose = { [weak self] in
+                self?.handlePanelDidClose()
+            }
+            return created
+        }
+        menuPanel = panel
+        MainActor.assumeIsolated {
+            applyPanelAppearance()
+        }
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: TokeiAppearance.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyPanelAppearance()
+            }
+        }
+        accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.menuPanel?.panelContentController.refreshForSystemChanges()
+            }
+        }
         panelLayout.onPageWidthChange = { [weak self] in
             // 等这一轮视图更新结束再动弹窗。
             DispatchQueue.main.async { self?.refitPanelForPage() }
         }
-        popover.behavior = .applicationDefined
-        // SwiftUI 页面切换本身已有动画。禁用 NSPopover 的尺寸动画，避免 AppKit
-        // 在外接显示器的全屏 Space 中按错误屏幕重新计算锚点。
-        popover.animates = false
-        popover.delegate = self
 
         // 启动时先把 Qoder IDE / Grok / 千问办公额度开关落盘到 config.json,
         // 确保随后的 refresh() 触发的 Python 扫描能读到正确配置。
@@ -527,6 +560,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         store.primeCachedUsage()
         store.refresh()
         store.sitReminder.updateRunning()
+        ExchangeRateStore.shared.refreshIfNeeded()
         Updater.shared.checkForUpdate()
         ActivityReporter.shared.reportLaunchIfNeeded(appVersion: Updater.releaseTag)
         autoFetchPricing()
@@ -555,18 +589,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self = self, self.popover.isShown else { return }
-            if let popoverWindow = self.popover.contentViewController?.view.window,
-               popoverWindow == event.window { return }
-            // Recent macOS hosts status items in a system process, so a click on our own
-            // icon also arrives here. Closing on that mouse-down makes the mouse-up in
-            // handleStatusItemClick see a closed panel and reopen it, so the icon could
-            // never hide the panel. Leave clicks on the icon to handleStatusItemClick.
-            let point = event.window?.convertPoint(toScreen: event.locationInWindow)
-                ?? event.locationInWindow
-            if let button = self.statusItem?.button,
-               PopoverAnchor.statusItem(button, contains: point) { return }
-            self.popover.close()
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.menuPanel, panel.isShown else { return }
+                if RunLoop.current.currentMode == .eventTracking { return }
+                if let eventWindow = event.window {
+                    if eventWindow === panel
+                        || (panel.childWindows?.contains(eventWindow) == true)
+                        || eventWindow is NSColorPanel {
+                        return
+                    }
+                }
+                // Recent macOS hosts status items in a system process, so a click on our own
+                // icon also arrives here. Closing on that mouse-down makes the mouse-up in
+                // handleStatusItemClick see a closed panel and reopen it, so the icon could
+                // never hide the panel. Leave clicks on the icon to handleStatusItemClick.
+                let point = event.window?.convertPoint(toScreen: event.locationInWindow)
+                    ?? event.locationInWindow
+                if NSColorPanel.sharedColorPanelExists,
+                   NSColorPanel.shared.isVisible,
+                   NSColorPanel.shared.frame.contains(point) {
+                    return
+                }
+                if panel.frame.contains(point) { return }
+                if let button = self.statusItem?.button,
+                   PopoverAnchor.statusItem(button, contains: point) { return }
+                self.dismissPopoverImmediately()
+            }
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return event }
+            return MainActor.assumeIsolated {
+                guard let self, let panel = self.menuPanel, panel.isShown,
+                      event.window === panel else { return event }
+                if panel.firstResponder is NSTextView { return event }
+                self.dismissPopoverImmediately()
+                return nil
+            }
         }
 
         if CommandLine.arguments.contains("--autoshow") {
@@ -642,7 +700,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             summaryParts.insert(L("多设备同步已连续失败 %@ 次，请打开设置查看", store.syncFailStreak), at: 0)
         }
         let summary = summaryParts.joined(separator: " · ")
-        let accessibility = summary.isEmpty ? "Tokei" : "Tokei · \(summary)"
+        let accessibility = summary.isEmpty
+            ? AppMetadata.displayName
+            : "\(AppMetadata.displayName) · \(summary)"
         b.setAccessibilityLabel(accessibility)
     }
 
@@ -662,21 +722,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         anchorWindowObservers = [NSWindow.didMoveNotification, NSWindow.didResizeNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
                 [weak self, weak button] _ in
-                guard let self, let button, self.popover.isShown else { return }
-                self.popoverAnchor.update(from: button)
+                MainActor.assumeIsolated {
+                    guard let self, let button, self.menuPanel?.isShown == true else { return }
+                    self.menuPanel.followAnchor(of: button)
+                }
             }
         }
         anchorWindowObservers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            guard let self, self.popover.isShown, let frame = self.popoverAnchor.screenFrame,
-                  !NSScreen.screens.contains(where: { $0.frame == frame }) else { return }
-            self.popover.performClose(nil)
+            MainActor.assumeIsolated {
+                guard let self, self.menuPanel?.isShown == true,
+                      let frame = self.menuPanel.anchorScreenFrame,
+                      !NSScreen.screens.contains(where: { $0.frame == frame }) else { return }
+                self.dismissPopoverImmediately()
+            }
         })
         anchorSpaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.popover.performClose(nil)
+            MainActor.assumeIsolated {
+                self?.dismissPopoverImmediately()
+            }
         }
     }
 
@@ -689,6 +756,150 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    @MainActor
+    private func applyPanelAppearance() {
+        let resolved = TokeiAppearance.current.nsAppearance
+        menuPanel?.appearance = resolved
+        menuPanel?.panelContentController.applyStyle(
+            backgroundStyle: PanelBackgroundStyle.current,
+            liquidGlassAppearance: LiquidGlassAppearance.persisted()
+        )
+    }
+
+    @MainActor
+    private func installPopoverSpaceDismissObservers() {
+        removePopoverSpaceDismissObservers()
+        activeMenuTrackingDepth = 0
+        spaceTransitionMonitor.start { [weak self] in
+            self?.dismissPopoverImmediately()
+        }
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        popoverWorkspaceObservers = [
+            wsCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.dismissPopoverImmediately()
+                }
+            },
+            wsCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                       app == NSRunningApplication.current {
+                        return
+                    }
+                    self.dismissPopoverForFocusLossIfNeeded()
+                }
+            }
+        ]
+        let defaultCenter = NotificationCenter.default
+        popoverWindowObservers = [
+            defaultCenter.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.spaceTransitionMonitor.refreshDisplays()
+                }
+            },
+            defaultCenter.addObserver(
+                forName: NSMenu.didBeginTrackingNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.activeMenuTrackingDepth += 1
+                }
+            },
+            defaultCenter.addObserver(
+                forName: NSMenu.didEndTrackingNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.activeMenuTrackingDepth = max(0, self.activeMenuTrackingDepth - 1)
+                }
+            }
+        ]
+        if let panel = menuPanel {
+            popoverWindowObservers.append(
+                defaultCenter.addObserver(
+                    forName: NSWindow.didChangeOcclusionStateNotification,
+                    object: panel,
+                    queue: .main
+                ) { [weak self, weak panel] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let panel, panel.isShown else { return }
+                        if !panel.isOnActiveSpace {
+                            self.dismissPopoverImmediately()
+                        }
+                    }
+                }
+            )
+            popoverWindowObservers.append(
+                defaultCenter.addObserver(
+                    forName: NSWindow.didResignKeyNotification,
+                    object: panel,
+                    queue: .main
+                ) { [weak self] _ in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            self?.dismissPopoverForFocusLossIfNeeded()
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    @MainActor
+    private func dismissPopoverForFocusLossIfNeeded() {
+        guard let panel = menuPanel, panel.isShown else { return }
+        let isPressingStatusItem: Bool = {
+            guard NSEvent.pressedMouseButtons != 0,
+                  let button = popoverAnchorButton ?? statusItem?.button else { return false }
+            return PopoverAnchor.statusItem(button, contains: NSEvent.mouseLocation)
+        }()
+        let hasAttachedChild = (panel.childWindows ?? []).contains(where: { $0.isVisible })
+            || panel.attachedSheet != nil
+        let isColorPanelVisible = NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible
+        let context = PanelFocusDismissPolicy.Context(
+            isMenuTracking: activeMenuTrackingDepth > 0 || RunLoop.current.currentMode == .eventTracking,
+            isColorPanelVisible: isColorPanelVisible,
+            hasAttachedChildWindow: hasAttachedChild,
+            isPressingStatusItem: isPressingStatusItem,
+            panelIsKey: panel.isKeyWindow
+        )
+        if PanelFocusDismissPolicy.shouldDismissOnFocusLoss(context) {
+            dismissPopoverImmediately()
+        }
+    }
+
+    @MainActor
+    private func removePopoverSpaceDismissObservers() {
+        spaceTransitionMonitor.stop()
+        popoverWindowObservers.forEach(NotificationCenter.default.removeObserver)
+        popoverWindowObservers = []
+        popoverWorkspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        popoverWorkspaceObservers = []
+    }
+
+    @MainActor
+    private func dismissPopoverImmediately() {
+        removePopoverSpaceDismissObservers()
+        guard menuPanel?.isShown == true else { return }
+        menuPanel.dismiss()
+    }
+
     /// 已经在运行时，再从访达、启动台或 Spotlight 打开 Tokei 就直接唤出面板。
     /// 菜单栏图标被挤掉或系统没显示出来时（issue #8），这是唯一还能进来的入口。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -696,7 +907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if self.resumeAnnualReview() { return }
-            guard !self.popover.isShown,
+            guard self.menuPanel?.isShown != true,
                   let button = self.statusItem?.button, button.window != nil else { return }
             self.popoverAnchorButton = button
             self.togglePopover(anchorButton: button)
@@ -735,7 +946,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @MainActor @objc func handleStatusItemClick(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp,
            let event = NSApp.currentEvent {
-            if popover.isShown { popover.performClose(nil) }
+            if menuPanel.isShown { dismissPopoverImmediately() }
             NSMenu.popUpContextMenu(statusMenu, with: event, for: sender)
             return
         }
@@ -744,6 +955,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc func quitApp() {
+        NSApp.terminate(nil)
+    }
+
+    @MainActor @objc func relaunchApp() {
+        let appURL = Bundle.main.bundleURL
+        guard appURL.pathExtension == "app" else {
+            NSApp.terminate(nil)
+            return
+        }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; open -n \"$1\""
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script, "tokei-relaunch", appURL.path]
+        try? process.run()
         NSApp.terminate(nil)
     }
 
@@ -765,15 +991,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // existing popover keeps its tab, scroll position and screen for Back.
     @MainActor private func presentAnnualReview(_ year: Int) {
         if resumeAnnualReview() { return }
-        guard let screen = popover.contentViewController?.view.window?.screen
+        guard let screen = menuPanel?.screen
                 ?? popoverAnchorButton?.window?.screen ?? NSScreen.main else { return }
         let panel = AnnualReviewPanel(on: screen, year: year, store: store) { [weak self] back in
             guard let self else { return }
             self.annualPanel = nil
-            if back && !self.popover.isShown { self.togglePopover() }
+            if back && self.menuPanel?.isShown != true { self.togglePopover() }
         }
         annualPanel = panel
-        if popover.isShown { popover.performClose(nil) }
+        if menuPanel.isShown { dismissPopoverImmediately() }
         panel.present()
     }
 
@@ -784,31 +1010,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             presentAnnualReview(WrappedStory.year())
             return
         }
-        if popover.isShown {
-            popover.performClose(nil)
+        if menuPanel.isShown {
+            dismissPopoverImmediately()
         } else {
-            guard popoverAnchor.update(from: b), let anchorView = popoverAnchor.view else { return }
+            if pendingExplicitInitialMode {
+                pendingExplicitInitialMode = false
+            } else {
+                let targetPage = PanelLandingPage.resolvedPageOnOpen(currentPage: panelLayout.page)
+                panelLayout.setPageForOpen(targetPage.rawValue)
+            }
             store.refreshForPanel()
+            ExchangeRateStore.shared.refreshIfNeeded()
             updatePanelLayout(for: b)
-            popover.contentSize = panelLayout.contentSize
-            popover.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            applyPanelAppearance()
+            menuPanel.panelContentController.hostingController.view.layoutSubtreeIfNeeded()
+            menuPanel.show(anchoredTo: b, contentSize: panelLayout.contentSize)
             followAnchorWindow(of: b)
+            installPopoverSpaceDismissObservers()
         }
     }
 
-    /// 换到宽度不同的页面（issue #105）：卡片不超过两张时首页是窄版，进设置、额度曲线
-    /// 要更宽，固定画布会把内容裁掉。按新页面重新量，再像打开时一样挂到菜单栏按钮下显示。
-    ///
-    /// 只有 PanelLayoutContext 判断宽度真的变了才会走到这里；切页签、刷新数据、宽版用户
-    /// 换页都不经过这里，画布照旧固定，不会重新挑选屏幕和锚点（issue #97）。
+    /// 切页或内容加载完成后实时贴合目标页尺寸，保持顶边锚定与屏幕内居中。
     @MainActor private func refitPanelForPage() {
-        guard popover.isShown, let button = popoverAnchorButton ?? statusItem.button,
-              let anchorView = popoverAnchor.view else { return }
+        guard menuPanel?.isShown == true, let button = popoverAnchorButton ?? statusItem.button else { return }
+        let previousSize = panelLayout.contentSize
         updatePanelLayout(for: button)
-        popover.contentSize = panelLayout.contentSize
-        popover.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
-        followAnchorWindow(of: button)
+        let nextSize = panelLayout.contentSize
+        guard abs(previousSize.width - nextSize.width) > 0.5
+                || abs(previousSize.height - nextSize.height) > 0.5 else { return }
+        menuPanel.updateSize(nextSize, relativeTo: button)
     }
 
     @MainActor private func updatePanelLayout(for button: NSStatusBarButton) {
@@ -843,10 +1073,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                          "page=\(mode.rawValue, privacy: .public) ceiling=\(Double(ceiling))")
         defer { log.endInterval("Measure panel", interval) }
         if mode == .settings {
-            return PanelPlacement.measure([SettingsColumn.leading, .trailing], ceiling: ceiling,
-                                          layoutBeforeFitting: false) { column in
-                PanelView(store: store, layout: panelLayout, scrollable: false, measuring: .today,
-                          mode: .settings, settingsColumn: column)
+            return PanelPlacement.measure([RangeKey.today], ceiling: ceiling) { range in
+                PanelView(store: store, layout: panelLayout, scrollable: false, measuring: range,
+                          mode: .settings)
             }
         }
         if mode != .cards {
@@ -869,17 +1098,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return best
     }
 
-    func popoverDidShow(_ notification: Notification) {
+    @MainActor
+    private func handlePanelDidShow() {
         store.popoverVisible = true
+        applyPanelAppearance()
+        if !spaceTransitionMonitor.isRunning {
+            installPopoverSpaceDismissObservers()
+        }
         if store.localUsage?.antigravity.other_accounts.isEmpty == false {
             store.antigravityClockNow = Date()
         }
     }
 
-    func popoverDidClose(_ notification: Notification) {
+    @MainActor
+    private func handlePanelDidClose() {
         store.popoverVisible = false
+        removePopoverSpaceDismissObservers()
         stopFollowingAnchorWindow()
-        popoverAnchor.close()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -1079,6 +1314,7 @@ if let idx = CommandLine.arguments.firstIndex(of: "--wrapped-story-shot") {
 }
 
 private var startWithAnnualReview = false
+private var hasExplicitInitialMode = false
 if let idx = CommandLine.arguments.firstIndex(of: "--mode"),
    CommandLine.arguments.count > idx + 1 {
     let modes: [String: PanelView.PanelMode] = [
@@ -1087,6 +1323,7 @@ if let idx = CommandLine.arguments.firstIndex(of: "--mode"),
     ]
     let mode = CommandLine.arguments[idx + 1]
     startWithAnnualReview = mode == "story"
+    hasExplicitInitialMode = true
     PanelView.initialMode = startWithAnnualReview ? .dashboard : modes[mode] ?? .cards
 }
 

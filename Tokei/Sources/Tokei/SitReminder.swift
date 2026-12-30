@@ -132,6 +132,7 @@ enum ReminderHUD {
         let p = NSPanel(contentRect: host.frame,
                         styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
+        p.appearance = TokeiAppearance.current.nsAppearance
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
@@ -208,13 +209,18 @@ struct ReminderHUDView: View {
         .padding(12)
         .frame(width: 320, alignment: .leading)
         .frame(minHeight: 80)
-        .background(VisualEffect())
-        .background(Theme.bg)
+        .background(
+            PanelBackdropView(
+                style: PanelBackgroundStyle.current,
+                glassAppearance: LiquidGlassAppearance.persisted(),
+                scrollable: false,
+                measuring: false
+            )
+        )
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .strokeBorder(tint.opacity(0.32), lineWidth: 0.75))
         .contentShape(Rectangle())
         .onTapGesture { onDismiss?() }
-        .environment(\.colorScheme, .dark)
     }
 }

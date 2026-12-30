@@ -126,7 +126,7 @@ struct HeatDetailCard: View {
                 Spacer()
                 Text(nativeMoney(day.total, day.cost_cny))
                     .font(.system(size: Theme.fontSize(15), weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.tPrimary)
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill").font(.system(size: Theme.fontSize(12)))
                         .foregroundStyle(Theme.tTertiary)
@@ -189,7 +189,7 @@ struct HeatDetailCard: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Color.black.opacity(0.3))
+            .fill(Theme.surfaceElevated)
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Theme.claude.opacity(0.2), lineWidth: 0.5)))
     }
@@ -301,6 +301,8 @@ struct DashboardView: View {
     @State private var loading = true
     @State private var wrappedPeriod: WrappedPeriod = .all
     @AppStorage("hideProjects") private var hideProjects = false
+    @AppStorage(CurrencyDisplayMode.defaultsKey) private var currencyModeRaw = CurrencyDisplayMode.usdAndCny.rawValue
+    @ObservedObject private var exchangeRate = ExchangeRateStore.shared
 
     private var providerRangeKey: RangeKey {
         switch wrappedPeriod {
@@ -328,16 +330,20 @@ struct DashboardView: View {
                 if !topModels.isEmpty {
                     Divider().opacity(0.15)
                     modelSection
+                        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
                 }
                 if !topProviderModels.isEmpty {
                     Divider().opacity(0.15)
                     providerModelSection
+                        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
                 }
                 if !days.rows.isEmpty, let w = wrapped, !w.projects.isEmpty {
                     Divider().opacity(0.15)
                     projectsSection(w.projects)
+                        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
                 }
                 DashboardHeatmap(days: days, calendarDates: dashboardRepository.heatmapDates)
+                    .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
             }
         }
         .onAppear { loadData(showLoading: true) }

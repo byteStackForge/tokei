@@ -26,7 +26,7 @@ def draw_glow(target, cx, cy, radius, color, alpha):
     layer = layer.filter(ImageFilter.GaussianBlur(radius // 3))
     return Image.alpha_composite(target, layer)
 
-# Glow behind Tokei.app icon (left) and Applications (right)
+# Glow behind the app icon (left) and Applications (right)
 icon_y = 190
 img = draw_glow(img, 150, icon_y, 70, (255, 200, 170), 35)
 img = draw_glow(img, 510, icon_y, 70, (200, 210, 240), 30)
@@ -118,7 +118,7 @@ draw.text(((W - tw) // 2, arrow_y - 38), txt,
 # ── Code box with xattr command (right side, below arrow) ──
 cmd_label = "首次被拦截? 终端运行:"
 cmd_text = "sudo xattr -rd com.apple.quarantine"
-cmd_app = "/Applications/Tokei.app"
+cmd_app = '"/Applications/Tokei Pulse.app"'
 
 box_x = 265
 box_y = arrow_y + 45

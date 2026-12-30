@@ -34,6 +34,8 @@ class GrokBotResolverTests(unittest.TestCase):
         self.assertEqual(result, helper)
         self.assertEqual([call.args[0][1] for call in calls],
                          ["--grok-bot-helper-version", "--grok-bot-resolve-helper"])
+        self.assertEqual(calls[0].args[0][0],
+                         "/Applications/Tokei Pulse.app/Contents/MacOS/Tokei")
 
     def test_old_apps_are_never_launched_with_an_unknown_command(self):
         for version in ("1", "2", "3", "unexpected"):

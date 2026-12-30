@@ -72,10 +72,10 @@ class UpdaterSecurityTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
             metadata = json.loads(output.read_text())
-            self.assertEqual(metadata["tag_name"], "v1.0.14")
+            self.assertEqual(metadata["tag_name"], "1.0.14")
             self.assertEqual(
                 metadata["download_url"],
-                "https://dl.lanshuagent.com/tokei/Tokei-v1.0.14.dmg",
+                "https://github.com/byteStackForge/tokei/releases/download/1.0.14/TokeiPulse-1.0.14.dmg",
             )
             self.assertEqual(metadata["sha256"], hashlib.sha256(b"test-dmg").hexdigest())
 

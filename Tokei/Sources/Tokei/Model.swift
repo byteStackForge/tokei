@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 enum RangeKey: String, CaseIterable, Identifiable {
@@ -2030,14 +2031,183 @@ enum RoutedEstimate {
     }
 }
 
-/// Cost fields retain native currencies; no exchange-rate conversion or mixed sum.
-func nativeMoney(_ usd: Double, _ cny: Double? = nil) -> String {
-    // 不到 1 分的写「<$0.01」：$0.00 看着像没算钱，其实是算了、只是很少
-    func amount(_ symbol: String, _ value: Double) -> String {
-        value > 0 && value < 0.005 ? "<\(symbol)0.01" : String(format: "\(symbol)%.2f", value)
+enum CurrencyDisplayMode: String, CaseIterable, Identifiable, Sendable {
+    case usdAndCny
+    case cny
+    case native
+
+    static let defaultsKey = "currencyDisplayMode"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .usdAndCny: return L("美元 + 人民币")
+        case .cny: return L("人民币 (¥)")
+        case .native: return L("原生币种")
+        }
     }
-    var parts: [String] = []
-    if usd > 0 || (cny ?? 0) <= 0 { parts.append(amount("$", usd)) }
-    if let cny, cny > 0 { parts.append(amount("¥", cny)) }
-    return parts.joined(separator: " + ")
+
+    static func persisted(in defaults: UserDefaults = .standard) -> CurrencyDisplayMode {
+        defaults
+            .string(forKey: defaultsKey)
+            .flatMap(CurrencyDisplayMode.init(rawValue:)) ?? .usdAndCny
+    }
+
+    static var current: CurrencyDisplayMode {
+        persisted()
+    }
+}
+
+final class ExchangeRateStore: ObservableObject {
+    static let shared = ExchangeRateStore()
+    static let fallbackUsdToCny: Double = 7.25
+    static let rateDefaultsKey = "exchangeRateUsdToCny"
+    static let updatedDayDefaultsKey = "exchangeRateUpdatedDay"
+    static let validRateRange: ClosedRange<Double> = 4.0...12.0
+
+    @Published private(set) var usdToCny: Double
+    @Published private(set) var updatedDay: String
+    @Published private(set) var isRefreshing = false
+
+    private let defaults: UserDefaults
+    private let session: URLSession
+
+    private static let endpoints: [URL] = [
+        URL(string: "https://open.er-api.com/v6/latest/USD")!,
+        URL(string: "https://api.frankfurter.app/latest?from=USD&to=CNY")!,
+    ]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let stored = defaults.double(forKey: Self.rateDefaultsKey)
+        self.usdToCny = Self.validRateRange.contains(stored) ? stored : Self.fallbackUsdToCny
+        self.updatedDay = defaults.string(forKey: Self.updatedDayDefaultsKey) ?? ""
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 8
+        self.session = URLSession(configuration: config)
+    }
+
+    static func todayDayString(date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    static func parseUsdToCny(from data: Data) -> Double? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rates = object["rates"] as? [String: Any] else { return nil }
+        let raw: Double?
+        if let number = rates["CNY"] as? Double {
+            raw = number
+        } else if let number = rates["CNY"] as? NSNumber {
+            raw = number.doubleValue
+        } else {
+            raw = nil
+        }
+        guard let rate = raw, rate.isFinite, validRateRange.contains(rate) else { return nil }
+        return rate
+    }
+
+    func refreshIfNeeded(force: Bool = false) {
+        DispatchQueue.main.async {
+            let today = Self.todayDayString()
+            guard !self.isRefreshing else { return }
+            if !force, self.updatedDay == today, Self.validRateRange.contains(self.usdToCny) {
+                return
+            }
+            self.isRefreshing = true
+            self.fetchNext(index: 0, today: today)
+        }
+    }
+
+    private func fetchNext(index: Int, today: String) {
+        guard index < Self.endpoints.count else {
+            DispatchQueue.main.async { self.isRefreshing = false }
+            return
+        }
+        var request = URLRequest(url: Self.endpoints[index])
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        session.dataTask(with: request) { [weak self] data, response, _ in
+            guard let self else { return }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(status),
+               let data,
+               let rate = Self.parseUsdToCny(from: data) {
+                DispatchQueue.main.async {
+                    self.usdToCny = rate
+                    self.updatedDay = today
+                    self.defaults.set(rate, forKey: Self.rateDefaultsKey)
+                    self.defaults.set(today, forKey: Self.updatedDayDefaultsKey)
+                    self.isRefreshing = false
+                }
+            } else {
+                self.fetchNext(index: index + 1, today: today)
+            }
+        }.resume()
+    }
+
+    static func convertedCny(usd: Double, cny: Double?, rate: Double) -> Double {
+        max(usd, 0) * rate + max(cny ?? 0, 0)
+    }
+
+    static func formatCny(_ value: Double) -> String {
+        if value > 0 && value < 0.005 { return "<¥0.01" }
+        return "¥" + formatDecimal(value)
+    }
+
+    static func formatUsd(_ value: Double) -> String {
+        if value > 0 && value < 0.005 { return "<$0.01" }
+        return String(format: "$%.2f", value)
+    }
+
+    private static func formatDecimal(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+    }
+
+    static func formatMoney(
+        usd: Double,
+        cny: Double?,
+        mode: CurrencyDisplayMode,
+        rate: Double
+    ) -> String {
+        let cleanUsd = max(usd, 0)
+        let cleanCny = max(cny ?? 0, 0)
+        switch mode {
+        case .native:
+            var parts: [String] = []
+            if cleanUsd > 0 || cleanCny <= 0 { parts.append(formatUsd(cleanUsd)) }
+            if cleanCny > 0 { parts.append(formatCny(cleanCny)) }
+            return parts.joined(separator: " + ")
+        case .cny:
+            return formatCny(convertedCny(usd: cleanUsd, cny: cleanCny, rate: rate))
+        case .usdAndCny:
+            if cleanUsd > 0 {
+                let totalCny = convertedCny(usd: cleanUsd, cny: cleanCny, rate: rate)
+                return "\(formatUsd(cleanUsd)) · \(formatCny(totalCny))"
+            }
+            if cleanCny > 0 {
+                return formatCny(cleanCny)
+            }
+            return "$0.00"
+        }
+    }
+}
+
+func nativeMoney(_ usd: Double, _ cny: Double? = nil) -> String {
+    ExchangeRateStore.formatMoney(
+        usd: usd,
+        cny: cny,
+        mode: CurrencyDisplayMode.current,
+        rate: ExchangeRateStore.shared.usdToCny
+    )
 }

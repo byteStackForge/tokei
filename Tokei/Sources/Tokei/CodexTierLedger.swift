@@ -107,7 +107,7 @@ private struct TierPaint: View {
     var body: some View {
         Canvas { context, size in
             let intensity = ["standard": 0.42, "fast": 0.72, "ultrafast": 1.0][row.tier.tier]
-            let color = intensity.map { tint.opacity($0) } ?? .white.opacity(0.3)
+            let color = intensity.map { tint.opacity($0) } ?? Color.primary.opacity(0.3)
             let rect = CGRect(origin: .zero, size: size)
             guard row.tier.long_context, intensity != nil else {
                 context.fill(Path(rect), with: .color(color))
@@ -143,7 +143,7 @@ private struct TierName: View {
                 .foregroundStyle(Theme.tPrimary).layoutPriority(1)
             if row.tier.long_context {
                 Text(row.context).font(.system(size: Theme.fontSize(10)))
-                    .foregroundStyle(.white.opacity(0.72)).padding(.leading, 4)
+                    .foregroundStyle(Theme.tSecondary).padding(.leading, 4)
             }
         }
         .lineLimit(1)
@@ -236,14 +236,14 @@ struct CodexTierLedger: View {
                         Spacer(minLength: 4)
                         Text(row.requests)
                             .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.72)).fixedSize()
+                            .foregroundStyle(Theme.tSecondary).fixedSize()
                         Text(widest).hidden().overlay(alignment: .trailing) { Text(row.cost).fixedSize() }
                             .font(costFont).foregroundStyle(Theme.tPrimary).fixedSize()
                             .padding(.leading, 8)
                     }
                     .frame(minHeight: Theme.fontSize(15))
                     .background {
-                        RoundedRectangle(cornerRadius: 5).fill(.white.opacity(active ? 0.075 : 0))
+                        RoundedRectangle(cornerRadius: 5).fill(active ? Theme.surfaceSubtle : Color.clear)
                             .padding(.horizontal, -5)
                             .animation(.easeOut(duration: 0.1), value: active)
                     }
@@ -256,7 +256,10 @@ struct CodexTierLedger: View {
 /// Read-only content. The panel that hosts it never participates in hit testing.
 struct CodexRateCard: View {
     static let width: CGFloat = 288
-    static let surface = Color(red: 39/255, green: 42/255, blue: 51/255)
+    static let surface = Theme.adaptive(
+        light: NSColor(white: 0.985, alpha: 0.96),
+        dark: NSColor(red: 39/255, green: 42/255, blue: 51/255, alpha: 0.97)
+    )
     let group: CodexTierGroup
     let current: CodexTierRow
     var tint: Color = Theme.codex
@@ -307,10 +310,10 @@ struct CodexRateCard: View {
                 .foregroundStyle(tint).lineLimit(1)
                 .padding(.horizontal, 5).frame(minHeight: Theme.fontSize(17))
                 .background(RoundedRectangle(cornerRadius: 5)
-                    .fill(.white.opacity(selected && group.rows.count > 1 ? 0.075 : 0)))
+                    .fill(selected && group.rows.count > 1 ? Theme.surfaceSubtle : Color.clear))
                 .opacity(selected ? 1 : 0.68)
             }
-            Rectangle().fill(.white.opacity(0.068)).frame(height: 1)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
                 .padding(.top, 7).padding(.bottom, 6)
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.share(current)).foregroundStyle(Theme.tSecondary)
@@ -322,8 +325,6 @@ struct CodexRateCard: View {
         .frame(width: Self.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: 10).fill(Self.surface))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
-        .overlay(RoundedRectangle(cornerRadius: 10.5).stroke(.black.opacity(0.55), lineWidth: 0.5).padding(-0.25))
-        .environment(\.colorScheme, .dark)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.hairline, lineWidth: 0.75))
     }
 }

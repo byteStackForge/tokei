@@ -20,61 +20,116 @@ private enum UpdaterSecurityCheck {
         try testVersionSelection(digest: digest)
 
         try expect(UpdateSecurity.isAllowedMetadataURL(
-            try url("https://api.github.com/repos/cclank/tokei/releases/latest")
+            try url("https://api.github.com/repos/byteStackForge/tokei/releases/latest")
         ), "GitHub metadata URL should be allowed")
+        try expect(UpdateSecurity.isAllowedMetadataURL(
+            try url("https://github.com/byteStackForge/tokei/releases/latest")
+        ), "GitHub web metadata URL should be allowed")
+        try expect(UpdateSecurity.isAllowedMetadataURL(
+            try url("https://gitee.com/api/v5/repos/Engineer-Shuaishuai/tokei/releases/latest")
+        ), "Gitee metadata URL should be allowed")
         try expect(UpdateSecurity.isAllowedDownloadSourceURL(
-            try url("https://dl.lanshuagent.com/tokei/Tokei-v1.0.14.dmg")
-        ), "official mirror should be allowed")
+            try url("https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.14/TokeiPulse-1.0.14.dmg")
+        ), "Gitee release asset should be allowed")
         try expect(UpdateSecurity.isAllowedDownloadResponseURL(
             try url("https://release-assets.githubusercontent.com/github-production-release-asset/file")
         ), "GitHub release redirect should be allowed")
+        try expect(UpdateSecurity.isAllowedDownloadResponseURL(
+            try url("https://foruda.gitee.com/attach_file/1/tokeipulse.dmg?token=secret")
+        ), "Gitee release redirect should be allowed")
 
         try expect(!UpdateSecurity.isAllowedDownloadSourceURL(
-            try url("http://dl.lanshuagent.com/tokei/Tokei.dmg")
+            try url("http://github.com/byteStackForge/tokei/Tokei.dmg")
         ), "plain HTTP should be rejected")
         try expect(!UpdateSecurity.isAllowedDownloadSourceURL(
-            try url("https://dl.lanshuagent.com.evil.example/Tokei.dmg")
+            try url("https://gitee.com.evil.example/Tokei.dmg")
         ), "lookalike subdomain should be rejected")
         try expect(!UpdateSecurity.isAllowedDownloadSourceURL(
             try url("https://github.com@evil.example/Tokei.dmg")
         ), "userinfo host confusion should be rejected")
         try expect(!UpdateSecurity.isAllowedDownloadSourceURL(
-            try url("https://github.com:444/cclank/tokei/Tokei.dmg")
+            try url("https://github.com:444/byteStackForge/tokei/Tokei.dmg")
         ), "unexpected port should be rejected")
+        try expect(!UpdateSecurity.isAllowedDownloadSourceURL(
+            try url("https://dl.lanshuagent.com/tokei/Tokei-v1.0.14.dmg")
+        ), "the upstream mirror should no longer be trusted")
+
+        let resolvedTag = UpdateSecurity.releaseTag(fromResolvedLatestURL: try url(
+            "https://github.com/byteStackForge/tokei/releases/tag/1.0.14"
+        ))
+        try expect(resolvedTag == "1.0.14", "GitHub web redirect should provide the release tag")
+        try expect(UpdateSecurity.releaseTag(fromResolvedLatestURL: try url(
+            "https://github.com/byteStackForge/tokei/releases"
+        )) == nil, "the releases index is not a concrete release")
 
         let githubJSON: [String: Any] = [
-            "tag_name": "v1.0.14",
-            "url": "https://api.github.com/repos/cclank/tokei/releases/1",
+            "tag_name": "1.0.14",
+            "url": "https://api.github.com/repos/byteStackForge/tokei/releases/1",
             "assets": [[
-                "name": "Tokei.dmg",
-                "browser_download_url": "https://github.com/cclank/tokei/releases/download/v1.0.14/Tokei.dmg",
+                "name": "TokeiPulse-1.0.14.dmg",
+                "browser_download_url": "https://github.com/byteStackForge/tokei/releases/download/1.0.14/TokeiPulse-1.0.14.dmg",
                 "digest": "sha256:\(digest.uppercased())",
             ]],
         ]
         let githubRelease = try unwrap(UpdateSecurity.validatedRelease(from: githubJSON),
                                        "GitHub release should parse")
-        try expect(githubRelease.tag == "v1.0.14", "GitHub tag should be preserved")
+        try expect(githubRelease.tag == "1.0.14", "GitHub tag should be preserved")
         try expect(githubRelease.downloadURL.host == "github.com", "DMG asset URL should win over API URL")
         try expect(githubRelease.sha256 == digest, "GitHub digest should be normalized")
 
         let mirrorJSON: [String: Any] = [
-            "version": "v1.0.14",
-            "download_url": "https://dl.lanshuagent.com/tokei/Tokei-v1.0.14.dmg",
+            "version": "1.0.14",
+            "download_url": "https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.14/TokeiPulse-1.0.14.dmg",
             "sha256": digest,
         ]
         try expect(UpdateSecurity.validatedRelease(from: mirrorJSON)?.sha256 == digest,
                    "mirror metadata with a digest should parse")
+        let giteeJSON: [String: Any] = [
+            "tag_name": "1.0.14",
+            "assets": [[
+                "name": "TokeiPulse-1.0.14.dmg",
+                "download_url": "https://gitee.com/Engineer-Shuaishuai/tokei/attach_files/1/download/TokeiPulse-1.0.14.dmg",
+            ]],
+        ]
+        try expect(UpdateSecurity.dmgAssetURL(from: giteeJSON)?.host == "gitee.com",
+                   "Gitee attachment URLs should be recognized")
         try expect(UpdateSecurity.validatedRelease(from: [
-            "tag_name": "v1.0.14",
-            "download_url": "https://dl.lanshuagent.com/tokei/Tokei-v1.0.14.dmg",
+            "tag_name": "1.0.14",
+            "download_url": "https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.14/TokeiPulse-1.0.14.dmg",
         ]) == nil, "missing digest should be rejected")
         try expect(UpdateSecurity.validatedRelease(from: [
-            "tag_name": "v1.0.14",
-            "download_url": "https://evil.example/Tokei-v1.0.14.dmg",
+            "tag_name": "1.0.14",
+            "download_url": "https://evil.example/TokeiPulse-1.0.14.dmg",
             "sha256": digest,
         ]) == nil, "untrusted download host should be rejected")
         try expect(UpdateSecurity.normalizedSHA256("sha256:not-a-digest") == nil,
                    "malformed digest should be rejected")
+        let checksumData = Data("\(digest.uppercased())  TokeiPulse-1.0.14.dmg\n".utf8)
+        try expect(UpdateSecurity.sha256(fromChecksumData: checksumData) == digest,
+                   "standard shasum sidecar files should parse")
+        try expect(UpdateSecurity.sha256(fromChecksumData: Data("not a checksum".utf8)) == nil,
+                   "invalid sidecar files should be rejected")
+
+        let githubMirrors = UpdateSecurity.mirroredDownloadURLs(
+            for: githubRelease,
+            githubRepository: "byteStackForge/tokei",
+            giteeRepository: "Engineer-Shuaishuai/tokei"
+        )
+        try expect(githubMirrors.count == 2, "one canonical asset should exist on each platform")
+        try expect(githubMirrors.first?.host == "github.com", "GitHub releases should try GitHub first")
+        try expect(githubMirrors.last?.host == "gitee.com", "GitHub releases should fall back to Gitee")
+        let giteeRelease = UpdateRelease(
+            tag: "1.0.14",
+            downloadURL: try url("https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.14/TokeiPulse-1.0.14.dmg"),
+            sha256: digest
+        )
+        let giteeMirrors = UpdateSecurity.mirroredDownloadURLs(
+            for: giteeRelease,
+            githubRepository: "byteStackForge/tokei",
+            giteeRepository: "Engineer-Shuaishuai/tokei"
+        )
+        try expect(giteeMirrors.first?.host == "gitee.com", "Gitee releases should try Gitee first")
+        try expect(giteeMirrors.last?.host == "github.com", "Gitee releases should fall back to GitHub")
 
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tokei-update-security-\(UUID().uuidString)")
@@ -109,7 +164,7 @@ private enum UpdaterSecurityCheck {
         try fileManager.removeItem(at: secondWorkspace.rootURL)
 
         let sourceRoot = testRoot.appendingPathComponent("dmg-source", isDirectory: true)
-        let sourceApp = sourceRoot.appendingPathComponent("Tokei.app", isDirectory: true)
+        let sourceApp = sourceRoot.appendingPathComponent("Tokei Pulse.app", isDirectory: true)
         try createSignedApp(at: sourceApp, version: "new")
 
         let installedApp = testRoot.appendingPathComponent("Installed Tokei.app", isDirectory: true)
@@ -147,7 +202,7 @@ private enum UpdaterSecurityCheck {
 
         let invalidWorkspace = try UpdateInstaller.createWorkspace(in: testRoot)
         let invalidRoot = testRoot.appendingPathComponent("invalid-dmg-source", isDirectory: true)
-        let invalidApp = invalidRoot.appendingPathComponent("Tokei.app", isDirectory: true)
+        let invalidApp = invalidRoot.appendingPathComponent("Tokei Pulse.app", isDirectory: true)
         try createSignedApp(at: invalidApp, version: "tampered")
         try Data("modified after signing".utf8).write(
             to: invalidApp.appendingPathComponent("Contents/Resources/version.txt")
@@ -199,7 +254,7 @@ private enum UpdaterSecurityCheck {
         try Data(version.utf8).write(to: resourcesURL.appendingPathComponent("version.txt"))
 
         let plist: [String: Any] = [
-            "CFBundleName": "Tokei",
+            "CFBundleName": "Tokei Pulse",
             "CFBundleIdentifier": "com.tokei.app",
             "CFBundleExecutable": "Tokei",
             "CFBundlePackageType": "APPL",
@@ -234,27 +289,29 @@ private enum UpdaterSecurityCheck {
                    "new patch version should be newer")
         try expect(UpdateSecurity.isNewerVersion("v1.1", than: "v1.0.99"),
                    "new minor version should be newer")
+        try expect(UpdateSecurity.isNewerVersion("1.0.1", than: "1.0.0"),
+                   "personal tags should not require a v prefix")
         try expect(!UpdateSecurity.isNewerVersion("v1.0.14", than: "v1.0.14"),
                    "equal versions should not be newer")
         try expect(!UpdateSecurity.isNewerVersion("not-a-version", than: "v1.0.14"),
                    "malformed versions should be rejected")
 
         let older = UpdateRelease(
-            tag: "v1.0.15",
-            downloadURL: try url("https://github.com/cclank/tokei/releases/download/v1.0.15/Tokei.dmg"),
+            tag: "1.0.15",
+            downloadURL: try url("https://github.com/byteStackForge/tokei/releases/download/1.0.15/TokeiPulse-1.0.15.dmg"),
             sha256: digest
         )
         let newer = UpdateRelease(
-            tag: "v1.1.0",
-            downloadURL: try url("https://dl.lanshuagent.com/tokei/Tokei-v1.1.0.dmg"),
+            tag: "1.1.0",
+            downloadURL: try url("https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.1.0/TokeiPulse-1.1.0.dmg"),
             sha256: digest
         )
         try expect(
-            UpdateSecurity.newestRelease(in: [older, newer], newerThan: "v1.0.14") == newer,
+            UpdateSecurity.newestRelease(in: [older, newer], newerThan: "1.0.14") == newer,
             "newest valid release should win across metadata sources"
         )
         try expect(
-            UpdateSecurity.newestRelease(in: [older], newerThan: "v2.0.0") == nil,
+            UpdateSecurity.newestRelease(in: [older], newerThan: "2.0.0") == nil,
             "older releases should be ignored"
         )
     }
