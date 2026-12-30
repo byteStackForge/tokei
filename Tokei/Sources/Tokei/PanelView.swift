@@ -4029,7 +4029,7 @@ struct PanelView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
             KeepAwakeMenu(ka: store.keepAwake, compact: compact)
             IconButton(
                 icon: copyFeedback ? "checkmark" : "photo.on.rectangle",
@@ -4102,22 +4102,16 @@ struct PanelView: View {
                     Label(L("退出"), systemImage: "power")
                 }
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: Theme.fontSize(compact ? 12 : 10.5), weight: .semibold))
-                    if !compact {
-                        Text(L("更多"))
-                            .font(.system(size: Theme.fontSize(11.5)))
-                            .panelBodyWeight()
-                    }
-                }
-                .foregroundStyle(Theme.tSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .contentShape(Rectangle())
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: Theme.fontSize(compact ? 12 : 10.5), weight: .semibold))
+                    .foregroundStyle(Theme.tSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
+            .fixedSize()
             .buttonStyle(.panelHover)
             .accessibilityLabel(Text(L("更多")))
             .help(L("更多"))

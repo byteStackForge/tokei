@@ -43,7 +43,11 @@ class PanelFooterLayoutTests(unittest.TestCase):
             footer.index('IconButton(icon: "gearshape"'),
             footer.index("disclaimer"),
         )
+        self.assertLess(footer.index("Spacer(minLength: 8)"), footer.index("KeepAwakeMenu"))
+        self.assertLess(footer.index("KeepAwakeMenu"), footer.index('label: copyFeedback'))
         self.assertLess(footer.index("Text(Updater.releaseTag)"), footer.index("Menu {"))
+        self.assertNotIn('if !compact {\n                        Text(L("更多"))', footer)
+        self.assertIn('accessibilityLabel(Text(L("更多")))', footer)
 
         navigation_start = self.panel.index("private func toggleSettings()")
         navigation = self.panel[navigation_start:self.panel.index("private enum ToolCardPresentation", navigation_start)]
