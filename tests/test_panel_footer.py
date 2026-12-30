@@ -31,7 +31,9 @@ class PanelFooterLayoutTests(unittest.TestCase):
         footer_start = self.panel.index("var footer: some View")
         footer = self.panel[footer_start:self.panel.index("private func copyUsageImage", footer_start)]
         self.assertIn('IconButton(icon: "gearshape", label: L("设置")', footer)
+        self.assertIn("Text(Updater.releaseTag)", footer)
         self.assertIn("Menu {", footer)
+        self.assertIn("updater.checkForUpdate(userInitiated: true)", footer)
         self.assertIn('Label(L("重新启动")', footer)
         self.assertIn('Label(L("退出")', footer)
 

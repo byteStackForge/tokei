@@ -3999,9 +3999,11 @@ struct PanelView: View {
     var footer: some View {
         let compact = compactControls
         return HStack(spacing: 4) {
-            disclaimer
-                .lineLimit(compact ? 3 : 2)
-                .minimumScaleFactor(0.8)
+            if !compact {
+                disclaimer
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
             Spacer(minLength: 0)
             KeepAwakeMenu(ka: store.keepAwake, compact: compact)
             IconButton(
@@ -4017,7 +4019,45 @@ struct PanelView: View {
             IconButton(icon: "gearshape", label: L("设置"), compact: compact) {
                 selectMode(mode == .settings ? .cards : .settings, duration: 0.25)
             }
+            Text(Updater.releaseTag)
+                .font(.system(size: Theme.fontSize(9), design: .monospaced))
+                .foregroundStyle(Theme.tTertiary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(Text(L("当前版本 %@", Updater.releaseTag)))
             Menu {
+                ObservedControls(model: Updater.shared) { updater in
+                    switch updater.state {
+                    case .available(let tag, _, _):
+                        Button {
+                            updater.performUpdate()
+                        } label: {
+                            Label(L("升级到 %@", tag), systemImage: "arrow.down.circle")
+                        }
+                    case .checking:
+                        Button {} label: {
+                            Label(L("正在检查"), systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(true)
+                    case .downloading(let progress):
+                        Button {} label: {
+                            Label(L("下载中 %@%%", Int(progress * 100)), systemImage: "arrow.down.circle")
+                        }
+                        .disabled(true)
+                    case .installing:
+                        Button {} label: {
+                            Label(L("正在安装"), systemImage: "arrow.down.circle")
+                        }
+                        .disabled(true)
+                    case .idle, .upToDate, .failed:
+                        Button {
+                            updater.checkForUpdate(userInitiated: true)
+                        } label: {
+                            Label(L("检查更新"), systemImage: "arrow.triangle.2.circlepath")
+                        }
+                    }
+                }
+                Divider()
                 Button {
                     (NSApp.delegate as? AppDelegate)?.relaunchApp()
                 } label: {
