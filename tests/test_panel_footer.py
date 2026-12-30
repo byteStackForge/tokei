@@ -9,6 +9,9 @@ class PanelFooterLayoutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.panel = (ROOT / "Tokei/Sources/Tokei/PanelView.swift").read_text(encoding="utf-8")
+        cls.update_dialog = (
+            ROOT / "Tokei/Sources/Tokei/UpdateProgressDialog.swift"
+        ).read_text(encoding="utf-8")
 
     def test_every_tab_scrolls_only_content_and_keeps_footer_fixed(self):
         start = self.panel.index("private var panelContent: some View")
@@ -55,6 +58,25 @@ class PanelFooterLayoutTests(unittest.TestCase):
         system_start = self.panel.index("var settingsSystemSection: some View")
         system = self.panel[system_start:self.panel.index("private struct AgentSettingEntry", system_start)]
         self.assertNotIn("relaunchApp", system)
+
+    def test_footer_update_actions_present_immediate_feedback(self):
+        self.assertIn("@State private var updateDialogPresented = false", self.panel)
+        self.assertIn(".sheet(isPresented: $updateDialogPresented)", self.panel)
+        self.assertIn("UpdateProgressDialog(isPresented: $updateDialogPresented)", self.panel)
+
+        footer_start = self.panel.index("var footer: some View")
+        footer = self.panel[footer_start:self.panel.index("private func copyUsageImage", footer_start)]
+        self.assertIn("updateDialogPresented = true\n                            updater.checkForUpdate(userInitiated: true)", footer)
+        self.assertIn("updateDialogPresented = true\n                            updater.performUpdate()", footer)
+
+        for state in (".idle", ".checking", ".upToDate", ".available", ".downloading", ".installing", ".failed"):
+            self.assertIn(f"case {state}", self.update_dialog)
+        self.assertIn("@State private var lastNonIdleState: Updater.State?", self.update_dialog)
+        self.assertIn(".onChange(of: updater.state)", self.update_dialog)
+        self.assertIn('L("点击“升级”后下载并安装")', self.update_dialog)
+        self.assertIn("updater.cancelDownload()", self.update_dialog)
+        self.assertIn("updater.checkForUpdate(userInitiated: true)", self.update_dialog)
+        self.assertIn("updater.performUpdate()", self.update_dialog)
 
 
 if __name__ == "__main__":

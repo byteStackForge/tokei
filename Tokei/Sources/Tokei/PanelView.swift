@@ -165,6 +165,7 @@ struct PanelView: View {
     @State private var sel: RangeKey
     @State private var customDates = false
     @State private var modeBeforeSettings: PanelMode?
+    @State private var updateDialogPresented = false
     @State private var claudeModelsOpen = false
     @State private var tierPresenter = CodexRatePresenter()
     @State private var codexModelsOpen = false
@@ -590,6 +591,9 @@ struct PanelView: View {
                 measuring: measuring
             )
             .modifier(OffscreenAppearanceModifier(appearance: selectedAppearance))
+        }
+        .sheet(isPresented: $updateDialogPresented) {
+            UpdateProgressDialog(isPresented: $updateDialogPresented)
         }
         .modifier(CodexRateOverlay(presenter: tierPresenter,
                                    models: store.usage?.codex.ranges.get(sel).models ?? [],
@@ -4046,32 +4050,37 @@ struct PanelView: View {
                     switch updater.state {
                     case .available(let tag, _, _):
                         Button {
+                            updateDialogPresented = true
                             updater.performUpdate()
                         } label: {
                             Label(L("升级到 %@", tag), systemImage: "arrow.down.circle")
                         }
                     case .checking:
-                        Button {} label: {
+                        Button {
+                            updateDialogPresented = true
+                        } label: {
                             Label(L("正在检查"), systemImage: "arrow.triangle.2.circlepath")
                         }
-                        .disabled(true)
                     case .downloading(let progress):
-                        Button {} label: {
+                        Button {
+                            updateDialogPresented = true
+                        } label: {
                             Label(L("下载中 %@%%", Int(progress * 100)), systemImage: "arrow.down.circle")
                         }
-                        .disabled(true)
                         Button {
                             updater.cancelDownload()
                         } label: {
                             Label(L("取消更新"), systemImage: "xmark.circle")
                         }
                     case .installing:
-                        Button {} label: {
+                        Button {
+                            updateDialogPresented = true
+                        } label: {
                             Label(L("正在安装"), systemImage: "arrow.down.circle")
                         }
-                        .disabled(true)
                     case .idle, .upToDate, .failed:
                         Button {
+                            updateDialogPresented = true
                             updater.checkForUpdate(userInitiated: true)
                         } label: {
                             Label(L("检查更新"), systemImage: "arrow.triangle.2.circlepath")
