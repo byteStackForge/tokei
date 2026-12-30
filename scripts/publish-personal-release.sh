@@ -180,12 +180,13 @@ def request_json(url, method="GET", payload=None):
 
 encoded_tag = urllib.parse.quote(tag, safe="")
 query = urllib.parse.urlencode({"access_token": token})
+release = None
 try:
     release = request_json(f"{base}/tags/{encoded_tag}?{query}")
-    print(release["id"])
 except urllib.error.HTTPError as error:
     if error.code != 404:
         raise
+if not isinstance(release, dict) or release.get("id") is None:
     release = request_json(base, method="POST", payload={
         "access_token": token,
         "tag_name": tag,
@@ -194,7 +195,7 @@ except urllib.error.HTTPError as error:
         "prerelease": False,
         "target_commitish": branch,
     })
-    print(release["id"])
+print(release["id"])
 PY
 )"
 
