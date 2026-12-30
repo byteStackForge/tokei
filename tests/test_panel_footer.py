@@ -86,6 +86,11 @@ class PanelFooterLayoutTests(unittest.TestCase):
         self.assertLess(update_stamp, date_button)
         self.assertIn("if !compact && !showsDateRangeButton { updateStamp }", header)
 
+    def test_wide_pages_share_the_settings_panel_width(self):
+        self.assertIn("private var settingsPanelWidth: CGFloat { 580 }", self.panel)
+        self.assertIn("private var panelWidth: CGFloat { useWide ? settingsPanelWidth : Theme.panelWidth }", self.panel)
+        self.assertIn("case .quotaHistory: return settingsPanelWidth", self.panel)
+
 
 if __name__ == "__main__":
     unittest.main()

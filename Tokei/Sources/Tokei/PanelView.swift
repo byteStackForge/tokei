@@ -466,7 +466,7 @@ struct PanelView: View {
     }
     private var hasMultipleDevices: Bool { store.syncEnabled && !store.peers.isEmpty }
     private var useWide: Bool { visibleCount > 2 }
-    private var panelWidth: CGFloat { useWide ? 640 : Theme.panelWidth }
+    private var panelWidth: CGFloat { useWide ? settingsPanelWidth : Theme.panelWidth }
     private var settingsPanelWidth: CGFloat { 580 }
     private var settingsMenuPickerWidth: CGFloat { settingsPanelWidth - Theme.outerPad * 2 - 52 }
 
@@ -496,7 +496,7 @@ struct PanelView: View {
     private func pageWidth(for mode: PanelMode) -> CGFloat {
         switch mode {
         case .settings: return settingsPanelWidth
-        case .quotaHistory: return 640
+        case .quotaHistory: return settingsPanelWidth
         case .cards: return panelWidth
         case .dashboard, .projects: return max(panelWidth, 420)
         }
