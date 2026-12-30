@@ -95,6 +95,11 @@ class PanelFooterLayoutTests(unittest.TestCase):
         self.assertIn("private var panelWidth: CGFloat { useWide ? settingsPanelWidth : Theme.panelWidth }", self.panel)
         self.assertIn("case .quotaHistory: return settingsPanelWidth", self.panel)
 
+    def test_update_dialog_uses_compact_natural_height(self):
+        self.assertIn(".padding(16)\n        .frame(width: 380)", self.update_dialog)
+        self.assertNotIn("minHeight: 112", self.update_dialog)
+        self.assertIn("VStack(alignment: .leading, spacing: 12)", self.update_dialog)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,17 +13,17 @@ struct UpdateProgressDialog: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                    .font(.system(size: 30))
+                    .font(.system(size: 24))
                     .foregroundStyle(Theme.codex)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("版本与更新"))
-                        .font(.system(size: Theme.fontSize(16), weight: .semibold))
+                        .font(.system(size: Theme.fontSize(14), weight: .semibold))
                         .foregroundStyle(Theme.tPrimary)
                     Text(L("当前版本 %@", Updater.releaseTag))
-                        .font(.system(size: Theme.fontSize(11)))
+                        .font(.system(size: Theme.fontSize(10)))
                         .foregroundStyle(Theme.tSecondary)
                 }
                 Spacer()
@@ -31,7 +31,7 @@ struct UpdateProgressDialog: View {
                     isPresented = false
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 18))
+                        .font(.system(size: 16))
                         .foregroundStyle(Theme.tTertiary)
                 }
                 .buttonStyle(.plain)
@@ -39,20 +39,18 @@ struct UpdateProgressDialog: View {
                 .accessibilityLabel(Text(L("关闭")))
             }
 
-            Divider()
-
             VStack(alignment: .leading, spacing: 14) {
                 stateContent
             }
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Spacer()
                 actions
             }
         }
-        .padding(22)
-        .frame(width: 400)
+        .padding(16)
+        .frame(width: 380)
         .onAppear {
             lastNonIdleState = updater.state == .idle ? nil : updater.state
         }
