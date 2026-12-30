@@ -123,6 +123,12 @@ class PanelFooterLayoutTests(unittest.TestCase):
         self.assertIn("measuring ? Self.measuringFallbackHeight : 200", dashboard)
         self.assertIn("DashboardRepository.shared.payload(for: period)", dashboard)
 
+    def test_floating_glass_mode_wraps_quota_history_and_date_range_sections(self):
+        quota = (ROOT / "Tokei/Sources/Tokei/QuotaHistoryView.swift").read_text(encoding="utf-8")
+        date_range = (ROOT / "Tokei/Sources/Tokei/DateRangeUsageView.swift").read_text(encoding="utf-8")
+        self.assertGreaterEqual(quota.count(".floatingGlassBlock("), 6)
+        self.assertGreaterEqual(date_range.count(".floatingGlassBlock("), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

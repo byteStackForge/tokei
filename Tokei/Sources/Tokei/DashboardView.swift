@@ -355,6 +355,7 @@ struct DashboardView: View {
             if loading {
                 HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
                     .frame(height: measuring ? Self.measuringFallbackHeight : 200)
+                    .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
             } else {
                 // A single permanent entry remains after the home reminder is dismissed.
                 WrappedStoryEntry(years: WrappedStory.selectableYears(base?.wrappedYears ?? [],
@@ -364,17 +365,17 @@ struct DashboardView: View {
                     WrappedView(data: w, period: wrappedPeriodBinding) { p in loadWrapped(p) }
                 }
                 if !topModels.isEmpty {
-                    Divider().opacity(0.15)
+                    if floatingGlass == nil { Divider().opacity(0.15) }
                     modelSection
                         .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
                 }
                 if !topProviderModels.isEmpty {
-                    Divider().opacity(0.15)
+                    if floatingGlass == nil { Divider().opacity(0.15) }
                     providerModelSection
                         .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
                 }
                 if !days.rows.isEmpty, let w = wrapped, !w.projects.isEmpty {
-                    Divider().opacity(0.15)
+                    if floatingGlass == nil { Divider().opacity(0.15) }
                     projectsSection(w.projects)
                         .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 12, verticalPadding: 12)
                 }

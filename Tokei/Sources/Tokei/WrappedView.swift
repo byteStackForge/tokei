@@ -56,7 +56,7 @@ struct WrappedView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: floatingGlass != nil ? Theme.floatingBlockSpacing : 12) {
             hero(data)
             statChips(data)
             if let peaks = data.peak_days, !peaks.isEmpty {

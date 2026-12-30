@@ -276,6 +276,8 @@ struct QuotaHistoryView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 12)
         }
     }
 
@@ -288,19 +290,25 @@ struct QuotaHistoryView: View {
             .font(.system(size: Theme.fontSize(9.5)))
             .foregroundStyle(Theme.tTertiary)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 10)
     }
 
     // MARK: - 额度周期消耗
 
     private var cycleSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            cycleHeader
-            if antigravity?.hasMixedUsage == true && (cycleTool == nil || cycleTool == "antigravity") {
-                Text(L("Antigravity 周额度按账号记录。本周期的本机 Token 无法区分账号，暂不预测。"))
-                    .font(.system(size: Theme.fontSize(10)))
-                    .foregroundStyle(Theme.tSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: floatingGlass != nil ? Theme.floatingBlockSpacing : 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                cycleHeader
+                if antigravity?.hasMixedUsage == true && (cycleTool == nil || cycleTool == "antigravity") {
+                    Text(L("Antigravity 周额度按账号记录。本周期的本机 Token 无法区分账号，暂不预测。"))
+                        .font(.system(size: Theme.fontSize(10)))
+                        .foregroundStyle(Theme.tSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 10)
             if detail.payload == nil {
                 Card(tint: Theme.codex) { cyclePlaceholder(L("正在读取额度周期…")) }
             } else if visibleCycleTools.isEmpty {
@@ -312,13 +320,17 @@ struct QuotaHistoryView: View {
                     cycleGroup(tool)
                 }
             }
-            if cycleTool == nil {
-                ForEach(missingTools, id: \.self) { tool in
-                    Text(missingHint(tool))
-                        .font(.system(size: Theme.fontSize(9)))
-                        .foregroundStyle(Theme.tTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
+            if cycleTool == nil && !missingTools.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(missingTools, id: \.self) { tool in
+                        Text(missingHint(tool))
+                            .font(.system(size: Theme.fontSize(9)))
+                            .foregroundStyle(Theme.tTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 10)
             }
         }
     }
@@ -748,6 +760,8 @@ struct QuotaHistoryView: View {
             .frame(width: tool == .antigravity ? 148 : 216)
             .controlSize(.mini)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 10)
     }
 
     private func chartControls(_ frame: QuotaHistoryFrame) -> some View {
@@ -898,6 +912,8 @@ struct QuotaHistoryView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 12)
     }
 
     private func activitySection(_ projection: QuotaHistoryProjection) -> some View {
@@ -924,6 +940,8 @@ struct QuotaHistoryView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 12)
     }
 
     private func activityText(_ activity: [QuotaModelActivity]) -> some View {

@@ -40,6 +40,7 @@ struct DateRangeUsageView: View {
     @State private var end = Date()
     @State private var report: DateRangeUsage?
     @State private var failed = false
+    @Environment(\.panelFloatingGlassAppearance) private var floatingGlass
 
     private static let day: DateFormatter = {
         let formatter = DateFormatter()
@@ -51,24 +52,30 @@ struct DateRangeUsageView: View {
     var body: some View {
         let from = Self.day.string(from: start)
         let to = Self.day.string(from: end)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                DatePicker(L("开始日期"), selection: $start, in: ...end, displayedComponents: .date)
-                Text("–").foregroundStyle(Theme.tTertiary)
-                DatePicker(L("结束日期"), selection: $end, in: start...Date(), displayedComponents: .date)
-                Spacer(minLength: 0)
-                Button(action: close) { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L("取消"))
+        VStack(alignment: .leading, spacing: floatingGlass != nil ? Theme.floatingBlockSpacing : 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    DatePicker(L("开始日期"), selection: $start, in: ...end, displayedComponents: .date)
+                    Text("–").foregroundStyle(Theme.tTertiary)
+                    DatePicker(L("结束日期"), selection: $end, in: start...Date(), displayedComponents: .date)
+                    Spacer(minLength: 0)
+                    Button(action: close) { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L("取消"))
+                }
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .controlSize(.small)
+                Text(L("本机账本 · 含起止两天，今日数据最多延迟 10 分钟"))
+                    .font(.system(size: Theme.fontSize(10))).foregroundStyle(Theme.tTertiary)
             }
-            .labelsHidden()
-            .datePickerStyle(.compact)
-            .controlSize(.small)
-            Text(L("本机账本 · 含起止两天，今日数据最多延迟 10 分钟"))
-                .font(.system(size: Theme.fontSize(10))).foregroundStyle(Theme.tTertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 10)
             if let report {
                 if report.tools.isEmpty {
                     Text(L("暂无数据"))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 12)
                 } else {
                     summary(report)
                     ranking(L("工具"), rows: report.tools)
@@ -76,8 +83,12 @@ struct DateRangeUsageView: View {
                 }
             } else if failed {
                 Text(L("加载失败"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 12)
             } else {
                 ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 12)
             }
         }
         .onChange(of: [from, to]) { _ in report = nil }
@@ -153,5 +164,7 @@ struct DateRangeUsageView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 12)
     }
 }

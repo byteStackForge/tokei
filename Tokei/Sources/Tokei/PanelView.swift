@@ -965,6 +965,7 @@ struct PanelView: View {
                 HStack(spacing: 6) {
                     SegmentedTabs(sel: $sel, compact: compactControls)
                     dateRangeButton
+                        .floatingGlassBlock(cornerRadius: 13, horizontalPadding: 3, verticalPadding: 3)
                 }
                 toolCardsLayout(cards.filter { $0.visible && $0.active }, usage: u)
             }
@@ -992,6 +993,7 @@ struct PanelView: View {
                     Spacer()
                 }
                 .frame(height: 90)
+                .floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 12)
             }
         }
     }
