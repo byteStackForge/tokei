@@ -100,6 +100,19 @@ class PanelFooterLayoutTests(unittest.TestCase):
         self.assertNotIn("minHeight: 112", self.update_dialog)
         self.assertIn("VStack(alignment: .leading, spacing: 12)", self.update_dialog)
 
+    def test_inactive_tools_are_exposed_as_a_footer_tooltip(self):
+        usage_start = self.panel.index("private func usageCards")
+        usage = self.panel[usage_start:self.panel.index("private func toolCards", usage_start)]
+        self.assertNotIn("inactiveToolsLine", usage)
+
+        self.assertIn("private var inactiveToolsHint: String?", self.panel)
+        footer_start = self.panel.index("var footer: some View")
+        footer = self.panel[footer_start:self.panel.index("private func copyUsageImage", footer_start)]
+        self.assertIn("if let inactiveToolsHint", footer)
+        self.assertIn('Image(systemName: "info.circle")', footer)
+        self.assertIn(".tip(inactiveToolsHint)", footer)
+        self.assertIn(".accessibilityLabel(Text(inactiveToolsHint))", footer)
+
 
 if __name__ == "__main__":
     unittest.main()

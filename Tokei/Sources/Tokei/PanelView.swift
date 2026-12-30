@@ -885,7 +885,6 @@ struct PanelView: View {
                 dateRangeButton
             }
             toolCardsLayout(cards.filter { $0.visible && $0.active }, usage: u)
-            inactiveToolsLine(cards)
         } else {
             if showGemini, let quota {
                 Card(tint: Theme.gemini, liftsOnHover: false) {
@@ -3329,15 +3328,11 @@ struct PanelView: View {
         return items
     }
 
-    @ViewBuilder
-    private func inactiveToolsLine(_ cards: [ToolCardItem]) -> some View {
-        let inactive = cards.filter { $0.visible && !$0.active }.map(\.name)
-        if !inactive.isEmpty {
-            Text(L("未检测到本地数据: %@", inactive.joined(separator: " · ")))
-                .font(.system(size: Theme.fontSize(9)))
-                .foregroundStyle(Theme.tTertiary)
-                .frame(maxWidth: .infinity)
-        }
+    private var inactiveToolsHint: String? {
+        guard let usage = displayUsage(with: store.antigravityUpdates.quota) else { return nil }
+        let inactive = toolCards(for: usage).filter { $0.visible && !$0.active }.map(\.name)
+        guard !inactive.isEmpty else { return nil }
+        return L("未检测到本地数据: %@", inactive.joined(separator: " · "))
     }
 
     var emptyHint: some View {
@@ -4028,6 +4023,15 @@ struct PanelView: View {
                 disclaimer
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
+            }
+            if let inactiveToolsHint {
+                Image(systemName: "info.circle")
+                    .font(.system(size: Theme.fontSize(9.5), weight: .medium))
+                    .foregroundStyle(Theme.tTertiary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+                    .tip(inactiveToolsHint)
+                    .accessibilityLabel(Text(inactiveToolsHint))
             }
             Spacer(minLength: 8)
             KeepAwakeMenu(ka: store.keepAwake, compact: compact)
