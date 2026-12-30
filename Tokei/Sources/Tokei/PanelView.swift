@@ -164,6 +164,7 @@ struct PanelView: View {
     private let cardPrefixProbe: CardGridPrefixProbe?
     @State private var sel: RangeKey
     @State private var customDates = false
+    @State private var modeBeforeSettings: PanelMode?
     @State private var claudeModelsOpen = false
     @State private var tierPresenter = CodexRatePresenter()
     @State private var codexModelsOpen = false
@@ -245,6 +246,17 @@ struct PanelView: View {
             withAnimation(.easeInOut(duration: duration)) { apply() }
         } else {
             apply()
+        }
+    }
+
+    private func toggleSettings() {
+        if mode == .settings {
+            let target = modeBeforeSettings ?? .cards
+            modeBeforeSettings = nil
+            selectMode(target, duration: 0.25)
+        } else {
+            modeBeforeSettings = mode
+            selectMode(.settings, duration: 0.25)
         }
     }
 
@@ -4003,6 +4015,9 @@ struct PanelView: View {
     var footer: some View {
         let compact = compactControls
         return HStack(spacing: 4) {
+            IconButton(icon: "gearshape", label: L("设置"), compact: compact) {
+                toggleSettings()
+            }
             if !compact {
                 disclaimer
                     .lineLimit(2)
@@ -4019,9 +4034,6 @@ struct PanelView: View {
             .disabled(customDates)
             IconButton(icon: "arrow.clockwise", label: L("刷新"), compact: compact) {
                 store.refresh(forceAntigravityQuota: true)
-            }
-            IconButton(icon: "gearshape", label: L("设置"), compact: compact) {
-                selectMode(mode == .settings ? .cards : .settings, duration: 0.25)
             }
             Text(Updater.releaseTag)
                 .font(.system(size: Theme.fontSize(9), design: .monospaced))
@@ -6019,7 +6031,7 @@ struct PanelView: View {
             .buttonStyle(.panelHover)
             .tip("GitHub")
             Button {
-                selectMode(.cards, duration: 0.25)
+                toggleSettings()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: Theme.fontSize(10.5), weight: .bold))

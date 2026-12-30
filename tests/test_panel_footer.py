@@ -36,6 +36,21 @@ class PanelFooterLayoutTests(unittest.TestCase):
         self.assertIn("updater.checkForUpdate(userInitiated: true)", footer)
         self.assertIn('Label(L("重新启动")', footer)
         self.assertIn('Label(L("退出")', footer)
+        self.assertLess(
+            footer.index('IconButton(icon: "gearshape"'),
+            footer.index("disclaimer"),
+        )
+        self.assertLess(footer.index("Text(Updater.releaseTag)"), footer.index("Menu {"))
+
+        navigation_start = self.panel.index("private func toggleSettings()")
+        navigation = self.panel[navigation_start:self.panel.index("private enum ToolCardPresentation", navigation_start)]
+        self.assertIn("modeBeforeSettings = mode", navigation)
+        self.assertIn("let target = modeBeforeSettings ?? .cards", navigation)
+
+        settings_header_start = self.panel.index("var settingsHeader: some View")
+        settings_header = self.panel[settings_header_start:self.panel.index("private var headerUpdateControl", settings_header_start)]
+        self.assertIn("toggleSettings()", settings_header)
+        self.assertNotIn("selectMode(.cards", settings_header)
 
         system_start = self.panel.index("var settingsSystemSection: some View")
         system = self.panel[system_start:self.panel.index("private struct AgentSettingEntry", system_start)]
