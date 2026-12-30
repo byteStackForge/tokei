@@ -297,4 +297,9 @@ final class PanelAppearanceAndSpaceTests: XCTestCase {
             )
         ))
     }
+
+    func testFloatingGlassBlockSpacingMatchesCompactRhythm() {
+        XCTAssertEqual(Theme.floatingBlockSpacing, 6)
+        XCTAssertEqual(Theme.floatingOuterPad, 6)
+    }
 }

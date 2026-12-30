@@ -567,7 +567,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.refresh()
         store.sitReminder.updateRunning()
         ExchangeRateStore.shared.refreshIfNeeded()
-        Updater.shared.checkForUpdate()
+        Updater.shared.startAutomaticChecks()
         ActivityReporter.shared.reportLaunchIfNeeded(appVersion: Updater.releaseTag)
         autoFetchPricing()
         // 用 .common 模式而不是 Timer.scheduledTimer 的默认 .default：
@@ -590,9 +590,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         RunLoop.main.add(tick, forMode: .common)
         timer = tick
-        Timer.scheduledTimer(withTimeInterval: Updater.automaticCheckInterval, repeats: true) { _ in
-            Updater.shared.checkForUpdate()
-        }
 
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {

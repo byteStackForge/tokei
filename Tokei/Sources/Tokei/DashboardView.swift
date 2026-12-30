@@ -287,6 +287,7 @@ final class DashboardRepository {
 }
 
 struct DashboardView: View {
+    @Environment(\.panelFloatingGlassAppearance) private var floatingGlass
     @ObservedObject var store: Store
     var measuring = false
     /// Opens the year-end receipt story, which is another page of the panel.
@@ -350,7 +351,7 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: floatingGlass != nil ? Theme.floatingBlockSpacing : 14) {
             if loading {
                 HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
                     .frame(height: measuring ? Self.measuringFallbackHeight : 200)

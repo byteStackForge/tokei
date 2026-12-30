@@ -128,6 +128,8 @@ enum Theme {
     static let cardPadding: CGFloat = 15
     static let cardRadius: CGFloat = 18
     static let outerPad: CGFloat = 16
+    static let floatingOuterPad: CGFloat = 6
+    static let floatingBlockSpacing: CGFloat = 6
 
     static var brand: LinearGradient {
         LinearGradient(colors: [claude.opacity(0.8), claude],

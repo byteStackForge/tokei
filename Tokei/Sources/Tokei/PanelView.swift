@@ -380,7 +380,6 @@ struct PanelView: View {
     @AppStorage(PanelTextWeight.allTextWeightDefaultsKey) private var panelAllTextWeightRaw = PanelTextWeight.defaultWeight.rawValue
     @AppStorage(PanelAccentTextColorMode.defaultsKey) private var panelAccentTextColorMode = PanelAccentTextColorMode.styleDefault.rawValue
     @AppStorage(PanelAccentTextColorMode.customHexDefaultsKey) private var panelAccentTextCustomHex = PanelAccentTextColorMode.defaultCustomHex
-    @AppStorage(Updater.automaticUpdateDefaultsKey) private var automaticUpdateEnabled = false
     @State private var cardSearchQuery = ""
     @State private var showOnlyEnabledCards = false
     @ObservedObject private var exchangeRate = ExchangeRateStore.shared
@@ -437,6 +436,18 @@ struct PanelView: View {
         guard effectiveBackgroundStyle == .liquidGlass,
               selectedGlassLayout == .floatingCards else { return nil }
         return resolvedLiquidGlassAppearance
+    }
+
+    private var usesFloatingGlassBlocks: Bool {
+        floatingGlassAppearance != nil
+    }
+
+    private var panelBlockSpacing: CGFloat {
+        usesFloatingGlassBlocks ? Theme.floatingBlockSpacing : 14
+    }
+
+    private var panelOuterPadding: CGFloat {
+        usesFloatingGlassBlocks ? Theme.floatingOuterPad : Theme.outerPad
     }
 
     private var toolVisibility: UsageToolVisibility {
@@ -672,7 +683,7 @@ struct PanelView: View {
     }
 
     private var panelContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: panelBlockSpacing) {
             header.floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 10)
             if scrollable {
                 ScrollView(.vertical, showsIndicators: mode == .projects) {
@@ -685,7 +696,7 @@ struct PanelView: View {
             }
             footer.floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 9)
         }
-        .padding(Theme.outerPad)
+        .padding(panelOuterPadding)
         .overlayPreferenceValue(InactiveToolsAnchorKey.self) { anchor in
             GeometryReader { proxy in
                 if inactiveToolsHovered,
@@ -764,14 +775,16 @@ struct PanelView: View {
             } else if mode == .settings {
                 settingsContent
             } else {
-                if let year = storyReminder {
-                    WrappedStoryBanner(year: year, estimate: reminderEstimate(year), onDismiss: {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { acknowledgeStory(year) }
-                    }, action: { openWrappedStory(year: year) })
-                    .transition(.opacity)
-                }
-                AntigravityRefreshView(state: store.antigravityUpdates) { quota in
-                    usageCards(preview: quota)
+                VStack(alignment: .leading, spacing: panelBlockSpacing) {
+                    if let year = storyReminder {
+                        WrappedStoryBanner(year: year, estimate: reminderEstimate(year), onDismiss: {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { acknowledgeStory(year) }
+                        }, action: { openWrappedStory(year: year) })
+                        .transition(.opacity)
+                    }
+                    AntigravityRefreshView(state: store.antigravityUpdates) { quota in
+                        usageCards(preview: quota)
+                    }
                 }
             }
         }
@@ -948,34 +961,38 @@ struct PanelView: View {
     private func usageCards(preview quota: ProviderQuotaStat?) -> some View {
         if let u = displayUsage(with: quota) {
             let cards = toolCards(for: u)
-            HStack(spacing: 6) {
-                SegmentedTabs(sel: $sel, compact: compactControls)
-                dateRangeButton
+            VStack(alignment: .leading, spacing: panelBlockSpacing) {
+                HStack(spacing: 6) {
+                    SegmentedTabs(sel: $sel, compact: compactControls)
+                    dateRangeButton
+                }
+                toolCardsLayout(cards.filter { $0.visible && $0.active }, usage: u)
             }
-            toolCardsLayout(cards.filter { $0.visible && $0.active }, usage: u)
         } else {
-            if showGemini, let quota {
-                Card(tint: Theme.gemini, liftsOnHover: false) {
-                    VStack(alignment: .leading, spacing: 11) {
-                        cardHead("Gemini / Antigravity", tint: Theme.gemini, toolID: "gemini")
-                        geminiQuotaAccounts(quota)
+            VStack(alignment: .leading, spacing: panelBlockSpacing) {
+                if showGemini, let quota {
+                    Card(tint: Theme.gemini, liftsOnHover: false) {
+                        VStack(alignment: .leading, spacing: 11) {
+                            cardHead("Gemini / Antigravity", tint: Theme.gemini, toolID: "gemini")
+                            geminiQuotaAccounts(quota)
+                        }
                     }
                 }
-            }
-            HStack(spacing: 8) {
-                Spacer()
-                if let error = store.loadError {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Theme.claude)
-                    Text(error)
-                        .font(.system(size: Theme.fontSize(12), weight: .medium))
-                        .foregroundStyle(Theme.tSecondary)
-                } else {
-                    ProgressView().controlSize(.small)
+                HStack(spacing: 8) {
+                    Spacer()
+                    if let error = store.loadError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.claude)
+                        Text(error)
+                            .font(.system(size: Theme.fontSize(12), weight: .medium))
+                            .foregroundStyle(Theme.tSecondary)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                    Spacer()
                 }
-                Spacer()
+                .frame(height: 90)
             }
-            .frame(height: 90)
         }
     }
 
@@ -1205,13 +1222,19 @@ struct PanelView: View {
         let ordered = UsageCardOrdering.sorted(cards) {
             UsageCardOrdering.tokens(for: $0.id, usage: usage, range: sel)
         }
+        let cardGap: CGFloat = usesFloatingGlassBlocks ? Theme.floatingBlockSpacing : 13
         if useWide {
-            EqualHeightGrid(columns: ordered.count == 1 ? 1 : 2, measurementCeiling: gridMeasurementCeiling)
+            EqualHeightGrid(
+                columns: ordered.count == 1 ? 1 : 2,
+                hSpacing: cardGap,
+                vSpacing: cardGap,
+                measurementCeiling: gridMeasurementCeiling
+            )
                 .cards(ordered, id: \.id, padding: Theme.cardPadding, probe: cardPrefixProbe) { item in
                     toolCard(item)
                 }
         } else {
-            VStack(spacing: 13) {
+            VStack(spacing: cardGap) {
                 ForEach(ordered) { item in
                     toolCard(item)
                 }
@@ -4277,7 +4300,7 @@ struct PanelView: View {
     @AppStorage(AppLanguage.defaultsKey) private var appLanguage = ""
 
     var settingsContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: panelBlockSpacing) {
             settingsHeader
             settingsTabBar
 
@@ -4285,14 +4308,14 @@ struct PanelView: View {
             case .appearance:
                 settingsAppearanceSection
             case .cards:
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: panelBlockSpacing) {
                     settingsAgentsSection
                     settingsProviderQuotaSection
                 }
             case .menuBar:
                 settingsMenuBarSection
             case .system:
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: panelBlockSpacing) {
                     settingsSystemSection
                     settingsPrivacySection
                     settingsReminderSection
@@ -4968,9 +4991,17 @@ struct PanelView: View {
             .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(0.04)))
-            settingsToggleRow(L("自动更新"), isOn: $automaticUpdateEnabled)
+            ObservedControls(model: Updater.shared) { updater in
+                settingsToggleRow(
+                    L("自动检查更新"),
+                    isOn: Binding(
+                        get: { updater.automaticallyChecksForUpdates },
+                        set: { updater.setAutomaticChecksEnabled($0) }
+                    )
+                )
                 .disabled(Updater.isLocalBuild)
-            Text(L("开启后，后台检查发现新版本会自动下载、校验、安装并重启；关闭时仅提示。"))
+            }
+            Text(L("开启后，后台定期检查新版本并弹窗提醒（全屏时自动延后），确认后再下载安装。"))
                 .font(.system(size: Theme.fontSize(9)))
                 .foregroundStyle(Theme.tTertiary)
                 .fixedSize(horizontal: false, vertical: true)

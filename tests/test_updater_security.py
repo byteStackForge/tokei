@@ -134,17 +134,17 @@ class UpdaterSecurityTests(unittest.TestCase):
         # 自动检查仍跳过本地验证版；手动检查放行，升级只认手动检查查到的新版。
         self.assertIn("guard userInitiated || !Self.isLocalBuild else { return }", updater)
         self.assertIn("guard !Self.isLocalBuild || lastCheckUserInitiated else { return }", updater)
+        self.assertIn("shouldPresentAutomaticReminder(", updater)
+        self.assertIn("isFullScreenActive()", updater)
+        self.assertIn("skipVersion(", updater)
+        self.assertNotIn("shouldInstallAutomatically(", updater)
 
         main = (
             Path(__file__).resolve().parents[1]
             / "Tokei" / "Sources" / "Tokei" / "main.swift"
         ).read_text(encoding="utf-8")
-        self.assertGreaterEqual(main.count("Updater.shared.checkForUpdate()"), 2)
+        self.assertIn("Updater.shared.startAutomaticChecks()", main)
         self.assertNotIn("checkForUpdate(userInitiated: true)", main)
-        self.assertIn(
-            "Timer.scheduledTimer(withTimeInterval: Updater.automaticCheckInterval",
-            main,
-        )
 
 
 if __name__ == "__main__":

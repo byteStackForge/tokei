@@ -47,6 +47,7 @@ private struct QuotaHistoryFrame {
 }
 
 struct QuotaHistoryView: View {
+    @Environment(\.panelFloatingGlassAppearance) private var floatingGlass
     private static let collapsedCycleLimit = 8
 
     @ObservedObject var history: QuotaHistoryStore
@@ -144,7 +145,7 @@ struct QuotaHistoryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: floatingGlass != nil ? Theme.floatingBlockSpacing : 13) {
             cycleSection
             controls
             if span.showsDailyTokens {

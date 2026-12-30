@@ -1215,8 +1215,10 @@
 "启动时自动检查，GitHub 优先，Gitee 兜底" = "Checks at launch, using GitHub first with Gitee fallback";
 "高亮文字颜色" = "Highlight text color";
 "作用于大数字、费用和彩色指标；图标与图表保持原配色。" = "Applies to large numbers, costs, and colored metrics. Icons and charts keep their original colors.";
-"自动更新" = "Automatic Updates";
-"开启后，后台检查发现新版本会自动下载、校验、安装并重启；关闭时仅提示。" = "When enabled, background checks automatically download, verify, install, and relaunch new versions. When disabled, you are only notified.";
+"自动检查更新" = "Automatically Check for Updates";
+"开启后，后台定期检查新版本并弹窗提醒（全屏时自动延后），确认后再下载安装。" = "Periodically checks for updates in the background (postponed while full screen) and notifies you to confirm before downloading and installing.";
+"跳过此版本" = "Skip This Version";
+"稍后" = "Later";
 "更多" = "More";
 "取消更新" = "Cancel Update";
 "点击“升级”后下载并安装" = "Click Upgrade to download and install";
