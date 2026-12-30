@@ -54,7 +54,7 @@ public enum UpdateInstaller {
     #!/bin/bash
     set -u
 
-    if [ "$#" -ne 5 ]; then
+    if [ "$#" -ne 6 ]; then
         exit 2
     fi
 
@@ -63,9 +63,15 @@ public enum UpdateInstaller {
     APP_PATH="$3"
     WORK_DIR="$4"
     BACKUP_PATH="$5"
+    OLD_PID="$6"
     MOUNTED=0
     OLD_MOVED=0
     SOURCE_APP=""
+
+    case "$OLD_PID" in
+        *[!0-9]*|"") exit 2 ;;
+    esac
+    [ "$OLD_PID" -gt 1 ] 2>/dev/null || exit 2
 
     cleanup() {
         if [ "$MOUNTED" -eq 1 ]; then
@@ -102,13 +108,27 @@ public enum UpdateInstaller {
     fail() {
         restore
         cleanup
-        /usr/bin/open -n "$APP_PATH" >/dev/null 2>&1 || true
+        /usr/bin/open "$APP_PATH" >/dev/null 2>&1 || true
         exit 1
+    }
+
+    wait_for_old_process() {
+        local attempt=0
+        while /bin/kill -0 "$OLD_PID" 2>/dev/null; do
+            attempt=$((attempt + 1))
+            if [ "$attempt" -eq 50 ]; then
+                /bin/kill -TERM "$OLD_PID" >/dev/null 2>&1 || true
+            fi
+            if [ "$attempt" -ge 100 ]; then
+                return 1
+            fi
+            /bin/sleep 0.1
+        done
     }
 
     trap fail HUP INT TERM
 
-    /bin/sleep 1
+    wait_for_old_process || fail
     [ -f "$DMG_PATH" ] || fail
     [ -d "$APP_PATH" ] || fail
     /bin/mkdir -p "$MOUNT_DIR" || fail
@@ -130,7 +150,7 @@ public enum UpdateInstaller {
         /usr/bin/hdiutil detach "$MOUNT_DIR" -quiet -force >/dev/null 2>&1 || fail
     fi
     MOUNTED=0
-    /usr/bin/open -n "$APP_PATH" >/dev/null 2>&1 || fail
+    /usr/bin/open "$APP_PATH" >/dev/null 2>&1 || fail
     /bin/rm -rf "$BACKUP_PATH" || fail
     OLD_MOVED=0
     cleanup

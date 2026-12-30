@@ -407,6 +407,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
             appURL.path,
             workspace.rootURL.path,
             backupURL.path,
+            String(ProcessInfo.processInfo.processIdentifier),
         ]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
@@ -419,6 +420,9 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             NSApp.terminate(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            exit(0)
         }
     }
 }

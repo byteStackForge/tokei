@@ -161,6 +161,14 @@ private enum UpdaterSecurityCheck {
                    "update workspace should be private")
         try expect(!UpdateInstaller.script.contains("/tmp/tokei_"),
                    "installer should not use shared fixed paths")
+        try expect(!UpdateInstaller.script.contains("open -n"),
+                   "installer must not launch a duplicate app instance")
+        guard let waitRange = UpdateInstaller.script.range(of: "wait_for_old_process || fail"),
+              let moveRange = UpdateInstaller.script.range(of: "/bin/mv \"$APP_PATH\" \"$BACKUP_PATH\"") else {
+            throw CheckError.failed("installer should expose its process wait and replacement steps")
+        }
+        try expect(waitRange.lowerBound < moveRange.lowerBound,
+                   "installer must wait for the old process before replacing its app")
         try fileManager.removeItem(at: secondWorkspace.rootURL)
 
         let sourceRoot = testRoot.appendingPathComponent("dmg-source", isDirectory: true)
@@ -184,12 +192,20 @@ private enum UpdaterSecurityCheck {
             encoding: .utf8
         )
         let backupURL = workspace.backupURL(for: installedApp)
+        let previousProcess = Process()
+        previousProcess.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        previousProcess.arguments = ["0.2"]
+        try previousProcess.run()
+        previousProcess.waitUntilExit()
+        let previousPID = String(previousProcess.processIdentifier)
         let installStatus = try run(
             "/bin/bash",
             [workspace.scriptURL.path, workspace.dmgURL.path, workspace.mountURL.path,
-             installedApp.path, workspace.rootURL.path, backupURL.path]
+             installedApp.path, workspace.rootURL.path, backupURL.path, previousPID]
         )
         try expect(installStatus == 0, "installer should replace a valid app")
+        try expect(!previousProcess.isRunning,
+                   "installer should finish only after the previous process exits")
         let installedVersion = try String(
             contentsOf: installedApp.appendingPathComponent("Contents/Resources/version.txt"),
             encoding: .utf8
@@ -222,7 +238,7 @@ private enum UpdaterSecurityCheck {
             "/bin/bash",
             [invalidWorkspace.scriptURL.path, invalidWorkspace.dmgURL.path,
              invalidWorkspace.mountURL.path, installedApp.path, invalidWorkspace.rootURL.path,
-             invalidWorkspace.backupURL(for: installedApp).path]
+             invalidWorkspace.backupURL(for: installedApp).path, previousPID]
         )
         try expect(invalidStatus != 0, "installer should reject a tampered app")
         let preservedVersion = try String(

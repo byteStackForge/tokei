@@ -965,7 +965,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let pid = ProcessInfo.processInfo.processIdentifier
-        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; open -n \"$1\""
+        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; open \"$1\""
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", script, "tokei-relaunch", appURL.path]
