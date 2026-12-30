@@ -291,14 +291,15 @@ struct DashboardView: View {
     var measuring = false
     /// Opens the year-end receipt story, which is another page of the panel.
     var onOpenStory: (Int) -> Void = { _ in }
+    var onLayoutChange: () -> Void = {}
     private let dashboardRepository = DashboardRepository.shared
-    @State private var days = DashboardDays.empty
-    @State private var topModels: [ModelCost] = []
-    @State private var topProviderModels: [ModelCost] = []
-    @State private var wrapped: WrappedData? = nil
+    @State private var days: DashboardDays
+    @State private var topModels: [ModelCost]
+    @State private var topProviderModels: [ModelCost]
+    @State private var wrapped: WrappedData?
     @State private var base: DashboardPayload?
     private var baseWrapped: WrappedData? { base?.wrapped }
-    @State private var loading = true
+    @State private var loading: Bool
     @AppStorage(WrappedPeriod.defaultsKey) private var wrappedPeriodRaw = WrappedPeriod.all.rawValue
     private var wrappedPeriod: WrappedPeriod {
         WrappedPeriod.resolved(rawValue: wrappedPeriodRaw)
@@ -312,6 +313,31 @@ struct DashboardView: View {
     @AppStorage("hideProjects") private var hideProjects = false
     @AppStorage(CurrencyDisplayMode.defaultsKey) private var currencyModeRaw = CurrencyDisplayMode.usdAndCny.rawValue
     @ObservedObject private var exchangeRate = ExchangeRateStore.shared
+
+    static let measuringFallbackHeight: CGFloat = 640
+
+    init(
+        store: Store,
+        measuring: Bool = false,
+        onOpenStory: @escaping (Int) -> Void = { _ in },
+        onLayoutChange: @escaping () -> Void = {}
+    ) {
+        self.store = store
+        self.measuring = measuring
+        self.onOpenStory = onOpenStory
+        self.onLayoutChange = onLayoutChange
+        let period = WrappedPeriod.resolved(
+            rawValue: UserDefaults.standard.string(forKey: WrappedPeriod.defaultsKey)
+        )
+        let cached = DashboardRepository.shared.payload(for: period)
+            ?? (measuring ? DashboardRepository.shared.payload(for: .all) : nil)
+        _base = State(initialValue: cached)
+        _days = State(initialValue: cached?.days ?? .empty)
+        _topModels = State(initialValue: cached?.topLocalModels ?? [])
+        _topProviderModels = State(initialValue: cached?.topProviderModels ?? [])
+        _wrapped = State(initialValue: cached?.wrapped)
+        _loading = State(initialValue: cached == nil)
+    }
 
     private var providerRangeKey: RangeKey {
         switch wrappedPeriod {
@@ -327,7 +353,7 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 14) {
             if loading {
                 HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
-                    .frame(height: 200)
+                    .frame(height: measuring ? Self.measuringFallbackHeight : 200)
             } else {
                 // A single permanent entry remains after the home reminder is dismissed.
                 WrappedStoryEntry(years: WrappedStory.selectableYears(base?.wrappedYears ?? [],
@@ -370,6 +396,10 @@ struct DashboardView: View {
             let (period, payload) = update
             guard !measuring, period == wrappedPeriod else { return }
             apply(payload, animated: false)
+        }
+        .onChange(of: hideProjects) { _ in
+            guard !measuring else { return }
+            onLayoutChange()
         }
     }
 
@@ -494,6 +524,7 @@ struct DashboardView: View {
     func loadWrapped(_ period: WrappedPeriod) {
         if let cached = dashboardRepository.payload(for: period) {
             apply(cached, animated: true)
+            onLayoutChange()
         }
         dashboardRepository.load(period)
     }

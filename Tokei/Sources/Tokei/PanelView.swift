@@ -67,6 +67,13 @@ private struct ObservedControls<Model: ObservableObject, Content: View>: View {
     var body: some View { content(model) }
 }
 
+private struct InactiveToolsAnchorKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 private struct UpdatePill: View {
     let visible: Bool
     @ObservedObject private var updater = Updater.shared
@@ -166,6 +173,7 @@ struct PanelView: View {
     @State private var customDates = false
     @State private var modeBeforeSettings: PanelMode?
     @State private var updateDialogPresented = false
+    @State private var inactiveToolsHovered = false
     @State private var claudeModelsOpen = false
     @State private var tierPresenter = CodexRatePresenter()
     @State private var codexModelsOpen = false
@@ -611,6 +619,17 @@ struct PanelView: View {
             guard scrollable, mode == .projects else { return }
             layout.requestRefit()
         }
+        .onReceive(DashboardRepository.shared.updates) { _ in
+            guard scrollable, mode == .dashboard else { return }
+            layout.requestRefit()
+        }
+        .onReceive(QuotaDetailRepository.shared.$payload.dropFirst()) { _ in
+            guard scrollable, mode == .quotaHistory else { return }
+            layout.requestRefit()
+        }
+        .onChange(of: store.popoverVisible) { visible in
+            if !visible { inactiveToolsHovered = false }
+        }
         .onChange(of: panelBackgroundStyleRaw) { _ in
             NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
             guard scrollable, mode == .settings else { return }
@@ -667,6 +686,47 @@ struct PanelView: View {
             footer.floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 9)
         }
         .padding(Theme.outerPad)
+        .overlayPreferenceValue(InactiveToolsAnchorKey.self) { anchor in
+            GeometryReader { proxy in
+                if inactiveToolsHovered,
+                   let anchor,
+                   let hint = inactiveToolsHint,
+                   !OffscreenRender.suppressTips,
+                   store.popoverVisible {
+                    let rect = proxy[anchor]
+                    let bubbleWidth = min(340, max(200, proxy.size.width - 24))
+                    let leadingOffset = min(
+                        max(12, rect.midX - bubbleWidth / 2),
+                        max(12, proxy.size.width - bubbleWidth - 12)
+                    )
+                    let bottomOffset = max(12, proxy.size.height - rect.minY + 8)
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        Text(hint)
+                            .font(.system(size: Theme.fontSize(10.5)))
+                            .foregroundStyle(Theme.tPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(width: bubbleWidth, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(.regularMaterial)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(Theme.hairline, lineWidth: 0.75)
+                                    )
+                                    .shadow(color: Color.black.opacity(0.16), radius: 10, x: 0, y: 4)
+                            )
+                            .padding(.bottom, bottomOffset)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(.leading, leadingOffset)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -685,7 +745,15 @@ struct PanelView: View {
                         store.loadQuotaDetail()
                     }
             } else if mode == .dashboard {
-                DashboardView(store: store, measuring: measuring, onOpenStory: openWrappedStory)
+                DashboardView(
+                    store: store,
+                    measuring: measuring,
+                    onOpenStory: openWrappedStory,
+                    onLayoutChange: {
+                        guard scrollable, mode == .dashboard else { return }
+                        layout.requestRefit()
+                    }
+                )
             } else if mode == .projects {
                 if scrollable {
                     ProjectTrailView(store: projectTrail, measuring: measuring)
@@ -4027,10 +4095,15 @@ struct PanelView: View {
             if let inactiveToolsHint {
                 Image(systemName: "info.circle")
                     .font(.system(size: Theme.fontSize(9.5), weight: .medium))
-                    .foregroundStyle(Theme.tTertiary)
-                    .frame(width: 16, height: 16)
+                    .foregroundStyle(inactiveToolsHovered ? Theme.tPrimary : Theme.tTertiary)
+                    .frame(width: 18, height: 18)
                     .contentShape(Rectangle())
-                    .tip(inactiveToolsHint)
+                    .anchorPreference(key: InactiveToolsAnchorKey.self, value: .bounds) { $0 }
+                    .onHover { hovering in
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            inactiveToolsHovered = hovering
+                        }
+                    }
                     .accessibilityLabel(Text(inactiveToolsHint))
             }
             Spacer(minLength: 8)

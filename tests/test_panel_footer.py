@@ -110,8 +110,18 @@ class PanelFooterLayoutTests(unittest.TestCase):
         footer = self.panel[footer_start:self.panel.index("private func copyUsageImage", footer_start)]
         self.assertIn("if let inactiveToolsHint", footer)
         self.assertIn('Image(systemName: "info.circle")', footer)
-        self.assertIn(".tip(inactiveToolsHint)", footer)
+        self.assertIn(".onHover", footer)
+        self.assertIn("inactiveToolsHovered", footer)
+        self.assertNotIn(".tip(inactiveToolsHint)", footer)
         self.assertIn(".accessibilityLabel(Text(inactiveToolsHint))", footer)
+        self.assertIn(".overlayPreferenceValue(InactiveToolsAnchorKey.self)", self.panel)
+
+    def test_dashboard_refits_on_updates_and_uses_non_collapsed_measurement(self):
+        dashboard = (ROOT / "Tokei/Sources/Tokei/DashboardView.swift").read_text(encoding="utf-8")
+        self.assertIn("DashboardRepository.shared.updates", self.panel)
+        self.assertIn("static let measuringFallbackHeight: CGFloat = 640", dashboard)
+        self.assertIn("measuring ? Self.measuringFallbackHeight : 200", dashboard)
+        self.assertIn("DashboardRepository.shared.payload(for: period)", dashboard)
 
 
 if __name__ == "__main__":

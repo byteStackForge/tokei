@@ -234,7 +234,13 @@ final class Store: ObservableObject {
         (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
         if !refreshPending && !dashboardPrewarmStarted {
             dashboardPrewarmStarted = true
-            DashboardRepository.shared.load(.all)
+            let preferred = WrappedPeriod.resolved(
+                rawValue: UserDefaults.standard.string(forKey: WrappedPeriod.defaultsKey)
+            )
+            DashboardRepository.shared.load(preferred)
+            if preferred != .all {
+                DashboardRepository.shared.load(.all)
+            }
         }
         prewarmQuotaDetailIfReady()
         finishRefresh()
@@ -1364,6 +1370,7 @@ if let idx = CommandLine.arguments.firstIndex(of: "--shot") {
     Shot.run(path: out)
 }
 
+UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 200])
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
