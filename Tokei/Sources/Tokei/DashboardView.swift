@@ -299,7 +299,16 @@ struct DashboardView: View {
     @State private var base: DashboardPayload?
     private var baseWrapped: WrappedData? { base?.wrapped }
     @State private var loading = true
-    @State private var wrappedPeriod: WrappedPeriod = .all
+    @AppStorage(WrappedPeriod.defaultsKey) private var wrappedPeriodRaw = WrappedPeriod.all.rawValue
+    private var wrappedPeriod: WrappedPeriod {
+        WrappedPeriod.resolved(rawValue: wrappedPeriodRaw)
+    }
+    private var wrappedPeriodBinding: Binding<WrappedPeriod> {
+        Binding(
+            get: { wrappedPeriod },
+            set: { wrappedPeriodRaw = $0.rawValue }
+        )
+    }
     @AppStorage("hideProjects") private var hideProjects = false
     @AppStorage(CurrencyDisplayMode.defaultsKey) private var currencyModeRaw = CurrencyDisplayMode.usdAndCny.rawValue
     @ObservedObject private var exchangeRate = ExchangeRateStore.shared
@@ -325,7 +334,7 @@ struct DashboardView: View {
                                                                       defaultYear: WrappedStory.year()),
                                   action: onOpenStory)
                 if let w = wrapped, w.total_tokens > 0 {
-                    WrappedView(data: w, period: $wrappedPeriod) { p in loadWrapped(p) }
+                    WrappedView(data: w, period: wrappedPeriodBinding) { p in loadWrapped(p) }
                 }
                 if !topModels.isEmpty {
                     Divider().opacity(0.15)

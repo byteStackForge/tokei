@@ -16,6 +16,12 @@ extension WrappedAchievement {
 
 enum WrappedPeriod: String, CaseIterable {
     case day = "1d", week = "7d", month = "30d", year = "365d", all = "all"
+    static let defaultsKey = "dashboardWrappedPeriod"
+
+    static func resolved(rawValue: String?) -> WrappedPeriod {
+        rawValue.flatMap(Self.init(rawValue:)) ?? .all
+    }
+
     var label: String {
         switch self {
         case .day: return L("今日")
