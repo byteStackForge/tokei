@@ -563,14 +563,12 @@ struct LiquidGlassAppearance: Equatable, Sendable {
     func resolvedRenderSpec() -> RenderSpec {
         let level = Self.clampedTranslucency(translucency)
         let accentAlpha = usesAccentTint ? 0.14 : 0
-        if level == 50 {
-            return RenderSpec(glassStyle: .regular, neutralTintAlpha: 0, accentTintAlpha: accentAlpha)
-        }
-        if level < 50 {
+        let standardTintAlpha = 0.26
+        if level <= 50 {
             let frostFraction = (50 - level) / 50
             return RenderSpec(
                 glassStyle: .regular,
-                neutralTintAlpha: frostFraction * 0.68,
+                neutralTintAlpha: standardTintAlpha + frostFraction * (0.68 - standardTintAlpha),
                 accentTintAlpha: accentAlpha
             )
         }

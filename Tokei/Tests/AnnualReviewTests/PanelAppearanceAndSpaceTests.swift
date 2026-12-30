@@ -56,7 +56,29 @@ final class PanelAppearanceAndSpaceTests: XCTestCase {
 
         let standard = LiquidGlassAppearance(translucency: 50, layout: .unified)
         XCTAssertEqual(standard.resolvedRenderSpec().glassStyle, .regular)
-        XCTAssertEqual(standard.resolvedRenderSpec().neutralTintAlpha, 0)
+        XCTAssertEqual(standard.resolvedRenderSpec().neutralTintAlpha, 0.26, accuracy: 0.0001)
+
+        let belowStandard = LiquidGlassAppearance(translucency: 49).resolvedRenderSpec()
+        let aboveStandard = LiquidGlassAppearance(translucency: 51).resolvedRenderSpec()
+        XCTAssertEqual(belowStandard.glassStyle, .regular)
+        XCTAssertEqual(aboveStandard.glassStyle, .clear)
+        XCTAssertEqual(
+            belowStandard.neutralTintAlpha - standard.resolvedRenderSpec().neutralTintAlpha,
+            0.0084,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            standard.resolvedRenderSpec().neutralTintAlpha - aboveStandard.neutralTintAlpha,
+            0.0052,
+            accuracy: 0.0001
+        )
+
+        let alphas = [0, 25, 49, 50, 51, 75, 100].map {
+            LiquidGlassAppearance(translucency: Double($0)).resolvedRenderSpec().neutralTintAlpha
+        }
+        for (previous, next) in zip(alphas, alphas.dropFirst()) {
+            XCTAssertGreaterThan(previous, next)
+        }
 
         let clear = LiquidGlassAppearance(translucency: 85, layout: .floatingCards)
         XCTAssertEqual(clear.resolvedRenderSpec().glassStyle, .clear)
