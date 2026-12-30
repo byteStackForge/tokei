@@ -17,6 +17,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
 
     static let releaseTag = AppMetadata.version
+    static let automaticUpdateDefaultsKey = "automaticallyInstallUpdates"
     static let isLocalBuild = Bundle.main.object(forInfoDictionaryKey: "TokeiLocalBuild") as? Bool ?? false
     static let automaticCheckInterval: TimeInterval = 6 * 3600
     @Published var state: State = .idle
@@ -50,6 +51,18 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
 
     static let shared = Updater()
 
+    static func automaticUpdatesEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: automaticUpdateDefaultsKey)
+    }
+
+    static func shouldInstallAutomatically(
+        userInitiated: Bool,
+        isLocalBuild: Bool,
+        enabled: Bool
+    ) -> Bool {
+        enabled && !userInitiated && !isLocalBuild
+    }
+
     /// 自动检查（启动、定时）跳过本地验证包：它可能含有尚未发布的修复，不能被线上旧代码悄悄替换。
     /// 用户在设置里手动点「检查更新」时照常检查；查到新版也要再点一次「升级」才会安装。
     func checkForUpdate(userInitiated: Bool = false) {
@@ -75,6 +88,13 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
             ) {
                 availableRelease = release
                 state = .available(release.tag, release.downloadURL, release.sha256)
+                if Self.shouldInstallAutomatically(
+                    userInitiated: lastCheckUserInitiated,
+                    isLocalBuild: Self.isLocalBuild,
+                    enabled: Self.automaticUpdatesEnabled()
+                ) {
+                    performUpdate()
+                }
             } else if sawNewerIncompleteRelease {
                 setTransientState(.failed(L("更新信息不完整")), delay: 5)
             } else if sawValidMetadata {

@@ -355,6 +355,7 @@ struct PanelView: View {
     @AppStorage(PanelTextWeight.allTextWeightDefaultsKey) private var panelAllTextWeightRaw = PanelTextWeight.defaultWeight.rawValue
     @AppStorage(PanelAccentTextColorMode.defaultsKey) private var panelAccentTextColorMode = PanelAccentTextColorMode.styleDefault.rawValue
     @AppStorage(PanelAccentTextColorMode.customHexDefaultsKey) private var panelAccentTextCustomHex = PanelAccentTextColorMode.defaultCustomHex
+    @AppStorage(Updater.automaticUpdateDefaultsKey) private var automaticUpdateEnabled = false
     @State private var cardSearchQuery = ""
     @State private var showOnlyEnabledCards = false
     @ObservedObject private var exchangeRate = ExchangeRateStore.shared
@@ -533,31 +534,14 @@ struct PanelView: View {
         let w = pageWidth(for: mode)
         Group {
             if scrollable {
-                if mode == .projects {
-                    projectPanelContent
-                        .frame(width: w, height: maxPanelHeight)
-                        .environment(\.panelSurfaceStyle, effectiveBackgroundStyle)
-                        .environment(\.panelFloatingGlassAppearance, floatingGlassAppearance)
-                        .environment(\.panelBoldTextEnabled, panelBoldTextEnabled)
-                        .environment(\.panelAllTextWeight, effectiveAllTextWeight)
-                        .fontWeight(effectiveAllTextWeight?.fontWeight)
-                        .id(appLanguage)
-                } else {
-                    // 换语言时整棵内容树重建：各页面是独立视图，输入不变时不会自己重算文案。
-                    // 至少撑满画布：面板按最长的页签定高，内容短的页签里页脚贴到底边。
-                    ScrollView(.vertical, showsIndicators: false) {
-                        panelContent
-                            .frame(minHeight: maxPanelHeight, alignment: .top)
-                            .id(appLanguage)
-                    }
-                        .frame(width: w)
-                        .frame(maxHeight: maxPanelHeight)
-                        .environment(\.panelSurfaceStyle, effectiveBackgroundStyle)
-                        .environment(\.panelFloatingGlassAppearance, floatingGlassAppearance)
-                        .environment(\.panelBoldTextEnabled, panelBoldTextEnabled)
-                        .environment(\.panelAllTextWeight, effectiveAllTextWeight)
-                        .fontWeight(effectiveAllTextWeight?.fontWeight)
-                }
+                panelContent
+                    .frame(width: w, height: maxPanelHeight)
+                    .environment(\.panelSurfaceStyle, effectiveBackgroundStyle)
+                    .environment(\.panelFloatingGlassAppearance, floatingGlassAppearance)
+                    .environment(\.panelBoldTextEnabled, panelBoldTextEnabled)
+                    .environment(\.panelAllTextWeight, effectiveAllTextWeight)
+                    .fontWeight(effectiveAllTextWeight?.fontWeight)
+                    .id(appLanguage)
             } else {
                 if mode == .projects && measuring && !OffscreenRender.suppressTips {
                     Color.clear
@@ -648,22 +632,26 @@ struct PanelView: View {
         }
     }
 
-    private var projectPanelContent: some View {
+    private var panelContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             header.floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 10)
-            ScrollView(.vertical, showsIndicators: true) {
-                ProjectTrailView(store: projectTrail, measuring: measuring)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 14)
+            if scrollable {
+                ScrollView(.vertical, showsIndicators: mode == .projects) {
+                    panelMainContent
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                panelMainContent
             }
             footer.floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 9)
         }
         .padding(Theme.outerPad)
     }
 
-    private var panelContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header.floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 10)
+    @ViewBuilder
+    private var panelMainContent: some View {
+        Group {
             if customDates, let usage = store.usage {
                 DateRangeUsageView(labels: ledgerLabels(for: usage), updated: store.lastUpdated) { customDates = false }
             } else if mode == .quotaHistory {
@@ -679,7 +667,12 @@ struct PanelView: View {
             } else if mode == .dashboard {
                 DashboardView(store: store, measuring: measuring, onOpenStory: openWrappedStory)
             } else if mode == .projects {
-                ProjectTrailView(store: projectTrail, measuring: measuring)
+                if scrollable {
+                    ProjectTrailView(store: projectTrail, measuring: measuring)
+                        .floatingGlassBlock(cornerRadius: 18, horizontalPadding: 14, verticalPadding: 14)
+                } else {
+                    ProjectTrailView(store: projectTrail, measuring: measuring)
+                }
             } else if mode == .settings {
                 settingsContent
             } else {
@@ -693,14 +686,7 @@ struct PanelView: View {
                     usageCards(preview: quota)
                 }
             }
-            // 内容比面板短时由上面撑满画布，空出来的高度都给这个 Spacer，页脚贴到底边；
-            // 内容长时它高度为 0，页脚照旧跟在内容末尾。量尺寸时不撑，不影响自然高度。
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                footer.floatingGlassBlock(cornerRadius: 16, horizontalPadding: 14, verticalPadding: 9)
-            }
         }
-        .padding(Theme.outerPad)
     }
 
     private func ledgerLabels(for usage: Usage) -> [String: (String, Color)] {
@@ -799,7 +785,6 @@ struct PanelView: View {
             headerNavButton(icon: "folder", tip: L("项目足迹"), target: .projects)
             headerNavButton(icon: "chart.xyaxis.line", tip: L("额度曲线"), target: .quotaHistory, animated: false)
             headerNavButton(icon: "chart.bar", tip: L("数据面板"), target: .dashboard)
-            headerNavButton(icon: "gearshape", tip: L("设置"), target: .settings)
         }
         .padding(3)
         .background(
@@ -4029,7 +4014,41 @@ struct PanelView: View {
             IconButton(icon: "arrow.clockwise", label: L("刷新"), compact: compact) {
                 store.refresh(forceAntigravityQuota: true)
             }
-            IconButton(icon: "power", label: L("退出"), compact: compact) { NSApp.terminate(nil) }
+            IconButton(icon: "gearshape", label: L("设置"), compact: compact) {
+                selectMode(mode == .settings ? .cards : .settings, duration: 0.25)
+            }
+            Menu {
+                Button {
+                    (NSApp.delegate as? AppDelegate)?.relaunchApp()
+                } label: {
+                    Label(L("重新启动"), systemImage: "arrow.clockwise")
+                }
+                Divider()
+                Button(role: .destructive) {
+                    NSApp.terminate(nil)
+                } label: {
+                    Label(L("退出"), systemImage: "power")
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: Theme.fontSize(compact ? 12 : 10.5), weight: .semibold))
+                    if !compact {
+                        Text(L("更多"))
+                            .font(.system(size: Theme.fontSize(11.5)))
+                            .panelBodyWeight()
+                    }
+                }
+                .foregroundStyle(Theme.tSecondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .buttonStyle(.panelHover)
+            .accessibilityLabel(Text(L("更多")))
+            .help(L("更多"))
         }
     }
 
@@ -4796,6 +4815,13 @@ struct PanelView: View {
             .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(0.04)))
+            settingsToggleRow(L("自动更新"), isOn: $automaticUpdateEnabled)
+                .disabled(Updater.isLocalBuild)
+            Text(L("开启后，后台检查发现新版本会自动下载、校验、安装并重启；关闭时仅提示。"))
+                .font(.system(size: Theme.fontSize(9)))
+                .foregroundStyle(Theme.tTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
         }
     }
 
@@ -4827,9 +4853,6 @@ struct PanelView: View {
                         .foregroundStyle(.red.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            settingsActionButton(icon: "arrow.clockwise", title: L("重新启动")) {
-                (NSApp.delegate as? AppDelegate)?.relaunchApp()
             }
         }
     }

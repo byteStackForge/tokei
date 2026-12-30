@@ -27,4 +27,35 @@ final class PersonalReleaseMetadataTests: XCTestCase {
         XCTAssertEqual(AppMetadata.skillURL.host, "raw.githubusercontent.com")
         XCTAssertTrue(AppMetadata.skillURL.path.contains("personal/dev"))
     }
+
+    func testAutomaticUpdatePreferenceAndInstallGate() throws {
+        let suiteName = "AutomaticUpdatePreferenceTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertFalse(Updater.automaticUpdatesEnabled(in: defaults))
+        defaults.set(true, forKey: Updater.automaticUpdateDefaultsKey)
+        XCTAssertTrue(Updater.automaticUpdatesEnabled(in: defaults))
+
+        XCTAssertTrue(Updater.shouldInstallAutomatically(
+            userInitiated: false,
+            isLocalBuild: false,
+            enabled: true
+        ))
+        XCTAssertFalse(Updater.shouldInstallAutomatically(
+            userInitiated: true,
+            isLocalBuild: false,
+            enabled: true
+        ))
+        XCTAssertFalse(Updater.shouldInstallAutomatically(
+            userInitiated: false,
+            isLocalBuild: true,
+            enabled: true
+        ))
+        XCTAssertFalse(Updater.shouldInstallAutomatically(
+            userInitiated: false,
+            isLocalBuild: false,
+            enabled: false
+        ))
+    }
 }
