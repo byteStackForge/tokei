@@ -3,7 +3,7 @@ import Foundation
 enum AppMetadata {
     static let displayName = "Tokei Pulse"
     static let releaseAssetBaseName = "TokeiPulse"
-    static let version = "1.0.1"
+    static let version = "1.0.2"
 
     static let githubRepositorySlug = "byteStackForge/tokei"
     static let giteeRepositorySlug = "Engineer-Shuaishuai/tokei"

@@ -202,7 +202,7 @@ git push gitee personal/dev
 以后确认发布时，先更新 `AppMetadata.version` 和上游同步记录，再运行：
 
 ```bash
-bash scripts/publish-personal-release.sh 1.0.1 path/to/release-notes.md
+bash scripts/publish-personal-release.sh 1.0.2 path/to/release-notes.md
 ```
 
 发布会自动构建通用 DMG、生成 `.dmg.sha256`、推送分支和版本 tag，并在 GitHub / Gitee 创建 Release。Gitee token 默认读取 `~/.config/tokei/gitee_token`，也兼容 `~/.config/status-trio/gitee_token`，可用 `GITEE_TOKEN_FILE` 覆盖。
@@ -211,6 +211,7 @@ bash scripts/publish-personal-release.sh 1.0.1 path/to/release-notes.md
 
 | 个人版本 | 已同步原作者版本 | 上游提交 | 说明 |
 | --- | --- | --- | --- |
+| 1.0.2 | v1.0.68 | `1212a5446df7` | 检查更新结果弹窗、下载操作反馈与顶部时间布局优化 |
 | 1.0.1 | v1.0.68 | `1212a5446df7` | 周期选择持久化、高亮文字颜色、固定底部操作栏与自动更新 |
 | 1.0.0 | v1.0.68 | `1212a5446df7` | 建立个人二开基线，加入面板美化、体验修复和双端更新维护 |
 
