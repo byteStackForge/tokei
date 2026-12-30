@@ -4,7 +4,7 @@ import XCTest
 final class PersonalReleaseMetadataTests: XCTestCase {
     func testPersonalIdentityAndIndependentVersion() {
         XCTAssertEqual(AppMetadata.displayName, "Tokei Pulse")
-        XCTAssertEqual(AppMetadata.version, "1.0.0")
+        XCTAssertEqual(AppMetadata.version, "1.0.1")
         XCTAssertEqual(Updater.releaseTag, AppMetadata.version)
         XCTAssertEqual(AppMetadata.syncedUpstreamVersion, "v1.0.68")
         XCTAssertEqual(AppMetadata.githubRepositorySlug, "byteStackForge/tokei")
