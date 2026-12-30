@@ -78,6 +78,14 @@ class PanelFooterLayoutTests(unittest.TestCase):
         self.assertIn("updater.checkForUpdate(userInitiated: true)", self.update_dialog)
         self.assertIn("updater.performUpdate()", self.update_dialog)
 
+    def test_dashboard_update_stamp_precedes_custom_date(self):
+        header_start = self.panel.index("var header: some View")
+        header = self.panel[header_start:self.panel.index("private var headerNavCapsule", header_start)]
+        update_stamp = header.index("if !compact && showsDateRangeButton { updateStamp }")
+        date_button = header.index("if showsDateRangeButton { dateRangeButton }")
+        self.assertLess(update_stamp, date_button)
+        self.assertIn("if !compact && !showsDateRangeButton { updateStamp }", header)
+
 
 if __name__ == "__main__":
     unittest.main()

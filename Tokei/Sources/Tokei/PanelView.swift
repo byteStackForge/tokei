@@ -745,6 +745,7 @@ struct PanelView: View {
         let compact = compactControls
         let scope = hasMultipleDevices && !customDates
         let showsTimer = !compact || !scope || mode != .cards
+        let showsDateRangeButton = mode == .dashboard && !customDates && store.usage != nil
         return HStack(spacing: compact ? 5 : 9) {
             Button {
                 selectMode(.cards)
@@ -791,9 +792,10 @@ struct PanelView: View {
                     .help(L("多设备同步已连续失败 %@ 次：%@\n%@", store.syncFailStreak, store.syncStatus, store.syncDetail))
             }
             Spacer(minLength: 0)
-            if mode == .dashboard && !customDates && store.usage != nil { dateRangeButton }
+            if !compact && showsDateRangeButton { updateStamp }
+            if showsDateRangeButton { dateRangeButton }
             if scope { deviceScopePicker }
-            if !compact { updateStamp }
+            if !compact && !showsDateRangeButton { updateStamp }
             headerNavCapsule
         }
         .frame(minHeight: compact ? Theme.fontSize(30) : nil)
