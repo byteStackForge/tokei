@@ -54,7 +54,7 @@ public enum UpdateInstaller {
     #!/bin/bash
     set -u
 
-    if [ "$#" -ne 6 ]; then
+    if [ "$#" -ne 7 ] || [ -z "$7" ]; then
         exit 2
     fi
 
@@ -64,6 +64,7 @@ public enum UpdateInstaller {
     WORK_DIR="$4"
     BACKUP_PATH="$5"
     OLD_PID="$6"
+    EXPECTED_VERSION="$7"
     MOUNTED=0
     OLD_MOVED=0
     SOURCE_APP=""
@@ -94,10 +95,13 @@ public enum UpdateInstaller {
         local plist="$candidate/Contents/Info.plist"
         local executable
         local bundle_id
+        local version
 
         [ -f "$plist" ] || return 1
         bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" 2>/dev/null) || return 1
         [ "$bundle_id" = "com.tokei.app" ] || return 1
+        version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null) || return 1
+        [ "$version" = "$EXPECTED_VERSION" ] || return 1
         executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist" 2>/dev/null) || return 1
         [ "$executable" = "Tokei" ] || return 1
         [ -f "$candidate/Contents/MacOS/$executable" ] || return 1
@@ -224,7 +228,10 @@ public enum UpdateSecurity {
     }
 
     public static func validatedRelease(from json: [String: Any]) -> UpdateRelease? {
-        guard let tag = releaseTag(from: json) else { return nil }
+        guard let tag = releaseTag(from: json),
+              versionParts(tag) != nil,
+              json["draft"] as? Bool != true,
+              json["prerelease"] as? Bool != true else { return nil }
 
         let urlString: String?
         let digestString: String?
@@ -383,7 +390,9 @@ public enum UpdateSecurity {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.lowercased().hasPrefix("v") { value.removeFirst() }
         let components = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard !components.isEmpty else { return nil }
+        guard !components.isEmpty, components.allSatisfy({
+            !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) }
+        }) else { return nil }
         let numbers = components.compactMap { Int($0) }
         return numbers.count == components.count ? numbers : nil
     }

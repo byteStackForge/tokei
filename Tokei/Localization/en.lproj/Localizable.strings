@@ -716,7 +716,9 @@
 "同步仓库含有未解决冲突，已停止且未改动仓库" = "The sync repository has unresolved conflicts; stopped without changing the repository";
 "同步仓库处于 detached HEAD，已停止" = "The sync repository is in detached HEAD state; stopped";
 "同步仓库必须位于 main 分支，当前为 %@" = "The sync repository must be on the main branch; currently on %@";
-"同步仓库缺少 origin 远端" = "The sync repository has no origin remote";
+"无法核对同步地址" = "Unable to verify the sync URL";
+"无法核对推送地址" = "Unable to verify the push URL";
+"远端地址与本地配置不一致，已停止同步" = "Sync stopped because the remote URL differs from the local configuration";
 "拉取 origin/main 失败" = "Failed to fetch origin/main";
 "origin/main 不存在" = "origin/main does not exist";
 "无法枚举其他设备快照" = "Cannot list other devices’ snapshots";
@@ -1233,7 +1235,13 @@
 "悬停显示状态面板" = "Show Panel on Hover";
 "鼠标在菜单栏图标上停留约 0.3 秒即打开状态面板；移入面板不会收起，离开图标与面板后短暂延迟再收起。点击仍为切换。" = "Resting the pointer on the menu bar icon for about 0.3 seconds opens the panel. Moving into it keeps it open; leaving both closes it after a short delay. Clicking still toggles it.";
 "最红上限" = "Deepest red at";
-"随 Token 消耗从白色平滑过渡到浅红、紫色、红色直至最红；额度百分比模式下按已用比例渐变。" = "Smoothly shifts from white to light red, purple, red, and deepest red as token usage rises. In quota mode, scales by percentage used.";
+"产品图标" = "Product icons";
+"成员积分" = "Member credits";
+"成员积分 · 部分" = "Credits · Partial";
+"该成员所有设备的 IDE 实扣 Credits，不含 CLI。未结算或缺少账单时显示 —。" = "Credits billed for IDE use across the member’s devices. Excludes CLI. A dash means billing is pending or unavailable.";
+"随 Token 消耗平滑过渡；点击或拖动上方颜色条可在样式区预览该点颜色，不影响顶部菜单栏真实颜色。" = "Smoothly shifts across the gradient as token usage rises. Click or drag the bar above to preview that point in the style tiles without changing the live menu bar.";
+"预览色点 %@%% · %@（仅影响上方样式预览）" = "Preview %@%% · %@ (style tiles only)";
+"恢复实时" = "Back to live";
 "可选文字，如 🔥" = "Optional text, e.g. 🔥";
 "添加阈值" = "Add Threshold";
 "恢复默认" = "Restore Defaults";

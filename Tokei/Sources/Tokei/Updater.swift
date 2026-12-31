@@ -47,7 +47,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     private var checkedReleases: [UpdateRelease] = []
     private var sawValidMetadata = false
     private var sawNewerIncompleteRelease = false
-    private var lastCheckUserInitiated = false
+    private(set) var lastCheckUserInitiated = false
     private var automaticChecksStarted = false
     private var startupAutomaticCheckWorkItem: DispatchWorkItem?
     private var automaticCheckTimer: Timer?
@@ -60,7 +60,9 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     var onAutomaticUpdateAvailable: ((UpdateRelease) -> Void)?
 
     private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.default
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
         config.timeoutIntervalForResource = 300
         return URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }()
@@ -388,12 +390,18 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
 
     func performUpdate() {
         guard !Self.isLocalBuild || lastCheckUserInitiated else { return }
+        guard downloadTask == nil else { return }
+        switch state {
+        case .downloading, .installing, .checking: return
+        default: break
+        }
         guard case .available(_, let url, let sha256) = state,
               let release = availableRelease,
               UpdateSecurity.isAllowedDownloadSourceURL(url) else {
             state = .failed(L("更新地址不受信任"))
             return
         }
+        lastCheckUserInitiated = true
         expectedSHA256 = sha256
         downloadCandidates = UpdateSecurity.mirroredDownloadURLs(
             for: release,
@@ -444,13 +452,19 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
         guard downloadTask.taskIdentifier == self.downloadTask?.taskIdentifier else { return }
-        guard let finalURL = downloadTask.response?.url,
+        guard let http = downloadTask.response as? HTTPURLResponse,
+              http.statusCode == 200,
+              let finalURL = http.url,
               UpdateSecurity.isAllowedDownloadResponseURL(finalURL) else {
             failDownload(L("更新地址不受信任"))
             return
         }
         guard let expectedSHA256 = expectedSHA256 else {
             failDownload(L("更新包缺少校验信息"))
+            return
+        }
+        guard let release = availableRelease else {
+            failDownload(L("更新信息不完整"))
             return
         }
         let actualSHA256: String
@@ -481,7 +495,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         }
         self.expectedSHA256 = nil
         self.downloadTask = nil
-        install(workspace: workspace)
+        install(workspace: workspace, tag: release.tag)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -531,7 +545,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
 
     // MARK: - Install
 
-    private func install(workspace: UpdateWorkspace) {
+    private func install(workspace: UpdateWorkspace, tag: String) {
         state = .installing
         let appURL = Bundle.main.bundleURL
         let backupURL = workspace.backupURL(for: appURL)
@@ -561,6 +575,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
             workspace.rootURL.path,
             backupURL.path,
             String(ProcessInfo.processInfo.processIdentifier),
+            tag.lowercased().hasPrefix("v") ? String(tag.dropFirst()) : tag,
         ]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice

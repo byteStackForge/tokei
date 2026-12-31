@@ -202,7 +202,7 @@ git push gitee personal/dev
 以后确认发布时，先更新 `AppMetadata.version` 和上游同步记录，再运行：
 
 ```bash
-bash scripts/publish-personal-release.sh 1.0.8 path/to/release-notes.md
+bash scripts/publish-personal-release.sh 1.0.9 path/to/release-notes.md
 ```
 
 发布会自动构建通用 DMG、生成 `.dmg.sha256`、推送分支和版本 tag，并在 GitHub / Gitee 创建 Release。Gitee token 默认读取 `~/.config/tokei/gitee_token`，也兼容 `~/.config/status-trio/gitee_token`，可用 `GITEE_TOKEN_FILE` 覆盖。
@@ -211,6 +211,7 @@ bash scripts/publish-personal-release.sh 1.0.8 path/to/release-notes.md
 
 | 个人版本 | 已同步原作者版本 | 上游提交 | 说明 |
 | --- | --- | --- | --- |
+| 1.0.9 | v1.0.69 | `a7a61256cbbf` | 合并上游 v1.0.69 全部逻辑改动（Codex/Claude 核算修复、离线产品图标与菜单栏「产品图标」样式、Qoder 企业版成员积分、多设备同步隐私与更新校验加固、数字单位基线统一、首次登录项默认注册），保留自定页面样式；修复菜单栏预览色值与实时一致并支持渐变条点击/拖动试色 |
 | 1.0.8 | v1.0.68 | `1212a5446df7` | 卡片会话数悬停提示、统一 Agent 默认排序、悬停显示状态面板、菜单栏字号/粗细/自定义色阶自动渐变与阈值文字、设置页重排、Token 单位统一及配置方案导入导出 |
 | 1.0.7 | v1.0.68 | `1212a5446df7` | 补齐悬浮分块模式下额度曲线、自定义日期、主页按钮与数据面板的玻璃底板，消除内容透明可读性问题 |
 | 1.0.6 | v1.0.68 | `1212a5446df7` | 自动检查更新逻辑对齐 StatusTrio（全屏延后、独立提醒窗、跳过版本）、统一悬浮分块 6pt 间距 |

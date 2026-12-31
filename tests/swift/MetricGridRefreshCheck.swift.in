@@ -7,6 +7,12 @@ enum Theme {
     static let tTertiary = Color.white.opacity(0.8)
 }
 
+extension View {
+    func panelTitleWeight(active: Bool = true) -> some View { self }
+    func panelCaptionWeight() -> some View { self }
+    func panelAccentTextColor(_ fallback: Color) -> some View { foregroundStyle(fallback) }
+}
+
 /* PRODUCTION_CELLS */
 
 final class Fixture: ObservableObject {

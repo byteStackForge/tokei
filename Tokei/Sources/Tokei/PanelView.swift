@@ -125,9 +125,22 @@ private struct UpdatePill: View {
                         .font(.system(size: Theme.fontSize(10), weight: .bold))
                         .foregroundStyle(Theme.tPrimary)
                 }
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(L("点击升级到 %@", tag)))
             .tip(L("点击升级到 %@", tag))
+        case .checking where updater.lastCheckUserInitiated:
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 26, height: 26)
+                .tip(L("正在检查"))
+        case .downloading(let p) where p <= 0:
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 26, height: 26)
+                .tip(L("下载中 %@%%", 0))
         case .downloading(let p):
             Button { updater.cancelDownload() } label: {
                 ZStack {
@@ -1195,7 +1208,7 @@ struct PanelView: View {
                          active: u.doubaoWork.hasActivity, tint: Theme.doubaoWork,
                          content: AnyView(doubaoWorkBlock(u.doubaoWork.ranges.get(sel)))),
             ToolCardItem(id: "qoder", name: "Qoder Desktop", visible: showQoder,
-                         active: qr.calls > 0 || qr.in + qr.cached + qr.out > 0,
+                         active: qr.calls > 0 || qr.in + qr.cached + qr.out > 0 || u.qoder.billing?.ranges[sel.rawValue] != nil,
                          tint: Theme.qoder, content: AnyView(qoderIdeBlock(u.qoder, qr))),
             ToolCardItem(id: "qoderwork", name: "QoderWork", visible: showQoderWork,
                          active: qwr.calls > 0 || qwr.totalTokens > 0,
@@ -1772,7 +1785,7 @@ struct PanelView: View {
                     modelsOpen: $openCodeModelsOpen, toolID: "opencode"
                 )
             } else {
-                cardHead("OpenCode", tint: Theme.opencode)
+                cardHead("OpenCode", tint: Theme.opencode, toolID: "opencode", canCopy: false)
             }
             if let quota {
                 if hasSessions { thinDivider }
@@ -1906,7 +1919,7 @@ struct PanelView: View {
         let hasUsage = rangeData.totalTokens > 0 || rangeData.requests > 0
         let isBuild = toolID == "cursor"
         VStack(alignment: .leading, spacing: 11) {
-            cardHeadPlain(title, tint: tint, toolID: hasUsage ? toolID : nil, range: range)
+            cardHead(title, tint: tint, toolID: toolID, range: range, canCopy: hasUsage)
             if hasUsage {
                 providerTokenUsageContent(rangeData, modelsOpen: modelsOpen, tint: tint,
                     note: isBuild ? L("原 Cursor · 账号用量可能包含 CLI，单列统计") : nil)
@@ -2951,7 +2964,7 @@ struct PanelView: View {
     @ViewBuilder
     func qwenWorkBlock(_ quota: QwenWorkQuota) -> some View {
         VStack(alignment: .leading, spacing: 11) {
-            cardHeadPlain(L("千问办公"), tint: Theme.qwenwork)
+            cardHead(L("千问办公"), tint: Theme.qwenwork, toolID: "qwenwork", canCopy: false)
 
             if quota.available || quota.remaining != nil || !quota.segments.isEmpty || quota.shared != nil {
                 if quota.exceeded {
@@ -3153,15 +3166,25 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 11) {
             cardHeadPlain("Qoder Desktop", tint: Theme.qoder, toolID: "qoder")
             let total = r.in + r.cached + r.out
-            if r.calls > 0 || total > 0 {
+            let bill = q.billing?.ranges[sel.rawValue]
+            if r.calls > 0 || total > 0 || bill != nil {
                 if total > 0 {
                     CostHeadline(value: Fmt.human(total), caption: L("%@ 总量", sel.label), tint: Theme.qoder)
                 }
                 metricGrid({
-                    var items: [Metric] = [
-                        .init("terminal", L("模型调用"), "\(r.calls)"),
-                        .init("person.2", L("会话"), "\(r.sessions)"),
-                    ]
+                    var items: [Metric] = []
+                    if let billing = q.billing {
+                        let title = bill?.partial == true ? L("成员积分 · 部分") : L("成员积分")
+                        let value = bill.map { $0.credits > 0 && $0.credits < 0.01
+                            ? "<0.01" : Fmt.credits($0.credits) } ?? "—"
+                        let updated = billing.as_of.map { L("上次更新 %@", Fmt.reset($0)) } ?? L("更新时间未知")
+                        items.append(.init("circle.hexagongrid.fill", title, value,
+                            help: L("该成员所有设备的 IDE 实扣 Credits，不含 CLI。未结算或缺少账单时显示 —。") + "\n" + updated))
+                    }
+                    if r.calls > 0 || total > 0 {
+                        items.append(.init("terminal", L("模型调用"), "\(r.calls)"))
+                        items.append(.init("person.2", L("会话"), "\(r.sessions)"))
+                    }
                     if r.sub_agents > 0 {
                         items.append(.init("point.3.connected.trianglepath.dotted", L("子agent"), "\(r.sub_agents)"))
                     }
@@ -3185,6 +3208,9 @@ struct PanelView: View {
                     }
                     return items
                 }(), tint: Theme.qoder)
+                if let billing = q.billing, billing.stale, bill != nil {
+                    staleQuotaFootnote(updated: billing.as_of, help: L("该成员所有设备的 IDE 实扣 Credits，不含 CLI。未结算或缺少账单时显示 —。"))
+                }
                 if let model = q.model, !model.isEmpty {
                     modelBadge(model, tint: Theme.qoder)
                 }
@@ -3686,15 +3712,7 @@ struct PanelView: View {
 
     // 无命中环的卡头(Grok 无缓存命中数据)。
     func cardHeadPlain(_ title: String, tint: Color, toolID: String? = nil, range: RangeKey? = nil) -> some View {
-        HStack(spacing: 7) {
-            Circle().fill(tint.gradient).frame(width: 8, height: 8)
-                .shadow(color: tint.opacity(0.6), radius: 3)
-            Text(title).font(.system(size: Theme.fontSize(14), weight: .bold))
-            Spacer()
-            if let toolID {
-                cardCopyButton(toolID: toolID, tint: tint, range: range)
-            }
-        }
+        cardHead(title, tint: tint, toolID: toolID, range: range)
     }
 
     @ViewBuilder
@@ -3745,8 +3763,7 @@ struct PanelView: View {
                 .font(.system(size: Theme.fontSize(9))).foregroundStyle(Theme.tTertiary)
             Text(L("本会话 %@", name)).font(.system(size: Theme.fontSize(10))).foregroundStyle(Theme.tTertiary)
             Spacer()
-            Text(Fmt.human(total))
-                .font(.system(size: Theme.fontSize(10), weight: .medium, design: .monospaced))
+            CardNumber.text(Fmt.human(total), size: Theme.fontSize(10), weight: .medium)
                 .foregroundStyle(Theme.tSecondary)
         }
     }
@@ -3817,8 +3834,7 @@ struct PanelView: View {
                                 Spacer(minLength: 6)
                                 HStack(spacing: 6) {
                                     if total > 0 {
-                                        Text(Fmt.human(total))
-                                            .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                                        CardNumber.text(Fmt.human(total), size: Theme.fontSize(9.5))
                                             .foregroundStyle(Theme.tSecondary)
                                     }
                                     if hit > 0 {
@@ -3937,8 +3953,7 @@ struct PanelView: View {
                                 }
                                 HStack(spacing: 6) {
                                     if m.total > 0 {
-                                        Text(Fmt.human(m.total))
-                                            .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                                        CardNumber.text(Fmt.human(m.total), size: Theme.fontSize(9.5))
                                             .foregroundStyle(Theme.tSecondary)
                                     }
                                     if m.hit > 0 {
@@ -4403,6 +4418,7 @@ struct PanelView: View {
     @AppStorage(MenuBarTokenThresholdRule.defaultsKey) private var menuBarThresholdRulesRaw = ""
     @AppStorage(PanelHoverSettings.defaultsKey) private var showsPanelOnHover = false
     @State private var menuBarAutoMaxInput = ""
+    @State private var menuBarGradientPreviewProgress: Double? = nil
     @State private var profileSaveDraftOpen = false
     @State private var profileSaveDraftName = ""
     @State private var profileRenamingID: String?
@@ -5163,6 +5179,7 @@ struct PanelView: View {
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
         }
         .onChange(of: menuBarTextColorMode) { _ in
+            menuBarGradientPreviewProgress = nil
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
             if scrollable && mode == .settings { layout.requestRefit() }
         }
@@ -5176,6 +5193,7 @@ struct PanelView: View {
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
         }
         .onChange(of: menuBarAutoMaxTokensM) { _ in
+            menuBarGradientPreviewProgress = nil
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
         }
         .onChange(of: menuBarAutoStopHexesRaw) { _ in
@@ -5209,21 +5227,48 @@ struct PanelView: View {
         }()
         let formattedCeiling = MenuBarAutoGradient.formattedMillions(ceiling, unitStyle: unitStyle)
         let showsEquivalentBadge = formattedCeiling != "\(formattedInputValue)M"
+        let previewProgress = menuBarGradientPreviewProgress
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            gradient: Gradient(stops: MenuBarAutoGradient.swiftUIGradientStops(stopHexes: stopHexes)),
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(height: 10)
-                    .overlay(
+                GeometryReader { geo in
+                    let barWidth = max(geo.size.width, 1)
+                    ZStack(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.6)
+                            .fill(
+                                LinearGradient(
+                                    gradient: Gradient(stops: MenuBarAutoGradient.swiftUIGradientStops(stopHexes: stopHexes)),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(height: 12)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.6)
+                            )
+                        if let progress = previewProgress {
+                            let thumbX = min(max(CGFloat(progress) * barWidth, 6), barWidth - 6)
+                            Circle()
+                                .fill(MenuBarAutoGradient.swiftUIColor(progress: progress, stopHexes: stopHexes))
+                                .frame(width: 12, height: 12)
+                                .overlay(
+                                    Circle().strokeBorder(Color.white, lineWidth: 2)
+                                )
+                                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                                .position(x: thumbX, y: 8)
+                        }
+                    }
+                    .frame(height: 16)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let ratio = min(max(Double(value.location.x / barWidth), 0), 1)
+                                menuBarGradientPreviewProgress = ratio
+                            }
                     )
+                }
+                .frame(height: 16)
                 HStack {
                     Text("0")
                     Spacer()
@@ -5237,6 +5282,29 @@ struct PanelView: View {
                 }
                 .font(.system(size: Theme.fontSize(8.5), design: .monospaced))
                 .foregroundStyle(Theme.tTertiary)
+                if let progress = previewProgress {
+                    let pct = Int((progress * 100).rounded())
+                    let sampleM = ceiling * progress
+                    let sampleText = MenuBarAutoGradient.formattedMillions(sampleM, unitStyle: unitStyle)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(MenuBarAutoGradient.swiftUIColor(progress: progress, stopHexes: stopHexes))
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 0.5))
+                        Text(L("预览色点 %@%% · %@（仅影响上方样式预览）", pct, sampleText))
+                            .font(.system(size: Theme.fontSize(9), design: .monospaced))
+                            .foregroundStyle(Theme.tSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button(L("恢复实时")) {
+                            menuBarGradientPreviewProgress = nil
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: Theme.fontSize(9.5), weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    .padding(.top, 2)
+                }
             }
 
             VStack(alignment: .leading, spacing: 5) {
@@ -5332,7 +5400,7 @@ struct PanelView: View {
                 Spacer(minLength: 0)
             }
 
-            Text(L("随 Token 消耗从白色平滑过渡到浅红、紫色、红色直至最红；额度百分比模式下按已用比例渐变。"))
+            Text(L("随 Token 消耗平滑过渡；点击或拖动上方颜色条可在样式区预览该点颜色，不影响顶部菜单栏真实颜色。"))
                 .font(.system(size: Theme.fontSize(8.5)))
                 .foregroundStyle(Theme.tTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -7223,6 +7291,22 @@ struct PanelView: View {
         )
     }
 
+    private var menuBarLivePreviewMetrics: [MenuBarMetric] {
+        guard let usage = store.usage else { return [] }
+        let resolvedContent = MenuBarContent(rawValue: menuBarContent) ?? .quota
+        if resolvedContent == .tokens {
+            let resolvedPeriod = MenuBarTokenPeriod(rawValue: menuBarTokenPeriod) ?? .today
+            return MenuBarTokenSource.metrics(
+                in: usage,
+                period: resolvedPeriod,
+                detail: QuotaDetailRepository.shared.payload,
+                allDevices: store.syncEnabled && store.showAllDevices,
+                mergeAntigravityWeeks: store.syncManager.config?.sync_antigravity_weekly == true
+            )
+        }
+        return MenuBarQuotaSource.metrics(in: usage)
+    }
+
     func menuBarStyleTile(_ style: MenuBarStyle) -> some View {
         let selected = style.rawValue == menuBarStyle
         let resolvedColorMode = MenuBarTextColorMode(rawValue: menuBarTextColorMode) ?? .styleDefault
@@ -7248,7 +7332,9 @@ struct PanelView: View {
                     fontWeight: MenuBarTextWeight(rawValue: menuBarTextWeightRaw) ?? .semibold,
                     autoMaxTokensM: menuBarAutoMaxTokensM,
                     autoStopHexes: MenuBarAutoGradient.decodeStopHexes(from: menuBarAutoStopHexesRaw),
-                    thresholdRules: menuBarThresholdRules
+                    thresholdRules: menuBarThresholdRules,
+                    liveMetrics: menuBarLivePreviewMetrics,
+                    gradientPreviewProgress: menuBarGradientPreviewProgress
                 )
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
@@ -7433,7 +7519,7 @@ struct PanelView: View {
         debugOutput = "running..."
         debugExpanded = false
         DispatchQueue.global(qos: .utility).async {
-            let result = DataLoader.runScriptRaw(args: ["--json"], timeout: 8)
+            let result = DataLoader.runScriptRaw(args: ["--json", "--no-sync-snapshot", "--local-only"], timeout: 8)
             let report = Self.formatDiagnostics(result)
             DispatchQueue.main.async {
                 debugRunning = false
@@ -7448,7 +7534,7 @@ struct PanelView: View {
         let exists = fm.fileExists(atPath: script)
         let size = ((try? fm.attributesOfItem(atPath: script)[.size] as? NSNumber)?.intValue) ?? 0
         var lines = [
-            "script: \(script)",
+            "script: usage.30s.py",
             "exists: \(exists) size: \(size)B",
             String(format: "exit: %d timeout: %@ elapsed: %.2fs",
                    result.exitCode, result.timedOut ? "yes" : "no", result.elapsed),
@@ -7456,7 +7542,7 @@ struct PanelView: View {
         ]
 
         if let json = try? JSONSerialization.jsonObject(with: result.stdoutData) as? [String: Any] {
-            let tools = ["claude", "codex", "gemini", "antigravity", "cursor", "zed", "kiro",
+            let known = ["claude", "codex", "gemini", "antigravity", "cursor", "zed", "kiro",
                          "sub2api", "zai", "grok", "grok_bot", "doubaowork", "qoder", "qoderwork", "qodercli",
                          "qodercli_cn", "hermes",
                          "zcode", "mimocode", "deveco", "openclaw", "pi", "workbuddy", "workbuddy_ai",
@@ -7464,29 +7550,19 @@ struct PanelView: View {
                          "deepseek_harness",
                          "opencode", "qwencode", "qwenwork", "kimicode", "muse", "musecode", "cmdcode", "reasonix", "trae_cli", "copilot", "prime_agent",
                          "devin", "minimax"]
-                .filter { json[$0] != nil }
-                .joined(separator: ",")
+            let tools = known.filter { json[$0] != nil }.joined(separator: ",")
             lines.append("json: ok tools: \(tools)")
-            if let pricing = json["_pricing"] as? [String: Any] {
-                lines.append("pricing: \(pricing["count"] ?? "?") \(pricing["updated_at"] ?? "")")
+            if let pricing = json["_pricing"] as? [String: Any], let count = pricing["count"] as? Int {
+                lines.append("pricing: \(count)")
             }
             if let errors = json["_errors"] as? [String: Any], !errors.isEmpty {
-                lines.append("errors:")
-                for key in errors.keys.sorted() {
-                    lines.append("- \(key): \(errors[key] ?? "")")
-                }
+                let affected = known.filter { errors[$0] != nil || errors[$0 + "_quota"] != nil }
+                lines.append("errors: \(errors.count) \(affected.joined(separator: ","))")
             } else {
                 lines.append("errors: none")
             }
-        } else if let output = String(data: result.stdoutData, encoding: .utf8),
-                  !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        } else if !result.stdoutData.isEmpty {
             lines.append("json: invalid")
-            lines.append(String(output.prefix(600)))
-        }
-
-        if !result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            lines.append("stderr:")
-            lines.append(result.stderr.prefix(600).description)
         }
         return lines.joined(separator: "\n")
     }
@@ -7501,541 +7577,15 @@ struct PanelView: View {
 
     nonisolated static func gitRemoteUrl(_ dir: String) -> String {
         let expanded = (dir as NSString).expandingTildeInPath
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        proc.arguments = ["-C", expanded, "remote", "get-url", "origin"]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
-        do { try proc.run() } catch { return L("<未配置 git remote>") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        proc.waitUntilExit()
-        let url = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return url.isEmpty ? L("<未配置 git remote>") : url
+        guard let url = SyncManager.configuredRemote(in: expanded),
+              LinuxSyncSetup.shareableRemote(url) else { return L("<未配置 git remote>") }
+        return url
     }
 
+    private static let linuxInstaller = LinuxSyncSetup(resources: Bundle.main.resourceURL)
+
     func linuxSetupCommand(remote: String) -> String {
-        let quotedRemote = ShellEscaping.singleQuoted(remote)
-        return """
-        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
-          GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE \
-          GIT_PREFIX GIT_EXEC_PATH GIT_SHALLOW_FILE GIT_GRAFT_FILE \
-          GIT_QUARANTINE_PATH GIT_CEILING_DIRECTORIES \
-          GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_CONFIG GIT_CONFIG_COUNT \
-          GIT_CONFIG_PARAMETERS GIT_CONFIG_SYSTEM GIT_CONFIG_GLOBAL \
-          GIT_CONFIG_NOSYSTEM GIT_ASKPASS SSH_ASKPASS
-        export GIT_NO_REPLACE_OBJECTS=1
-        mkdir -p ~/.tokei
-        if [ ! -d ~/.tokei/sync/.git ]; then
-          /usr/bin/git -c core.hooksPath=/dev/null -c commit.gpgSign=false \
-            -c core.fsmonitor=false \
-            clone \(quotedRemote) ~/.tokei/sync
-        fi
-        curl -fsSL https://raw.githubusercontent.com/byteStackForge/tokei/personal/dev/usage.30s.py -o ~/.tokei/usage.30s.py \
-          || curl -fsSL https://gitee.com/Engineer-Shuaishuai/tokei/raw/personal/dev/usage.30s.py -o ~/.tokei/usage.30s.py
-        cat > ~/.tokei/config.json <<JSON
-        {"sync_dir":"~/.tokei/sync","device_id":"$(hostname -s)","auto_sync":true,"sync_interval":30}
-        JSON
-        cat > ~/.tokei/tokei-sync.sh <<'SH'
-        #!/bin/sh
-        set -u
-
-        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
-          GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE \
-          GIT_PREFIX GIT_EXEC_PATH GIT_SHALLOW_FILE GIT_GRAFT_FILE \
-          GIT_QUARANTINE_PATH GIT_CEILING_DIRECTORIES \
-          GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_CONFIG GIT_CONFIG_COUNT \
-          GIT_CONFIG_PARAMETERS GIT_CONFIG_SYSTEM GIT_CONFIG_GLOBAL \
-          GIT_CONFIG_NOSYSTEM GIT_ASKPASS SSH_ASKPASS
-        export GIT_NO_REPLACE_OBJECTS=1
-
-        fail() {
-          code="$1"
-          shift
-          printf 'Tokei sync error: %s\n' "$*" >&2
-          exit "$code"
-        }
-
-        sync_git() {
-          /usr/bin/git -c core.hooksPath=/dev/null -c commit.gpgSign=false \
-            -c core.fsmonitor=false -c rebase.updateRefs=false \
-            -c rebase.autoStash=false -c push.gpgSign=false \
-            -c push.followTags=false -c remote.origin.mirror=false "$@"
-        }
-
-        # fcntl 锁由父 Python 进程持有，覆盖预检、快照、提交、rebase 和 push。
-        if [ "${1:-}" != "__tokei_locked__" ]; then
-          exec python3 - "$0" <<'PY'
-        import errno
-        import fcntl
-        import json
-        import os
-        import signal
-        import subprocess
-        import sys
-        import time
-
-        script = os.path.realpath(sys.argv[1])
-        config_path = os.path.expanduser("~/.tokei/config.json")
-        try:
-            blocked_environment = {
-                "GIT_DIR",
-                "GIT_WORK_TREE",
-                "GIT_COMMON_DIR",
-                "GIT_INDEX_FILE",
-                "GIT_OBJECT_DIRECTORY",
-                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                "GIT_NAMESPACE",
-                "GIT_PREFIX",
-                "GIT_EXEC_PATH",
-                "GIT_SHALLOW_FILE",
-                "GIT_GRAFT_FILE",
-                "GIT_QUARANTINE_PATH",
-                "GIT_CEILING_DIRECTORIES",
-                "GIT_DISCOVERY_ACROSS_FILESYSTEM",
-                "GIT_ASKPASS",
-                "SSH_ASKPASS",
-                "ENV",
-                "BASH_ENV",
-            }
-            child_env = {
-                key: value
-                for key, value in os.environ.items()
-                if key not in blocked_environment and not key.startswith("GIT_CONFIG")
-            }
-            child_env["GIT_NO_REPLACE_OBJECTS"] = "1"
-            child_env["GIT_SSH_VARIANT"] = "ssh"
-            child_env["GIT_ASKPASS"] = "/usr/bin/false"
-            child_env["SSH_ASKPASS"] = "/usr/bin/false"
-            child_env["GCM_INTERACTIVE"] = "Never"
-            child_env["GIT_TERMINAL_PROMPT"] = "0"
-            child_env["SSH_ASKPASS_REQUIRE"] = "never"
-            with open(config_path, encoding="utf-8") as handle:
-                config = json.load(handle)
-            device_id = config.get("device_id", "")
-            if not isinstance(device_id, str):
-                raise ValueError("device_id must be a string")
-            device_id = device_id.strip()
-            if (not device_id or device_id in (".", "..") or len(device_id) > 128
-                    or any(ord(ch) < 32 or ord(ch) in (47, 92) for ch in device_id)):
-                raise ValueError("invalid device_id")
-            sync_dir = config.get("sync_dir", "") or "~/.tokei/sync"
-            if not isinstance(sync_dir, str):
-                raise ValueError("sync_dir must be a string")
-            repo = os.path.realpath(os.path.expanduser(sync_dir))
-            git_dir = subprocess.check_output(
-                ["/usr/bin/git", "-c", "core.hooksPath=/dev/null",
-                 "-c", "commit.gpgSign=false", "-c", "core.fsmonitor=false",
-                 "-C", repo, "rev-parse", "--absolute-git-dir"],
-                universal_newlines=True,
-                stderr=subprocess.DEVNULL,
-                env=child_env,
-            ).strip()
-            lock_path = os.path.join(git_dir, "tokei-sync.lock")
-            lock_flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-            lock_fd = os.open(lock_path, lock_flags, 0o600)
-            try:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as error:
-                if error.errno in (errno.EACCES, errno.EAGAIN):
-                    print("Tokei sync error: 另一同步任务正在运行", file=sys.stderr)
-                    sys.exit(75)
-                raise
-            os.set_inheritable(lock_fd, True)
-            process = None
-
-            def process_group_exists():
-                if process is None:
-                    return False
-                try:
-                    os.killpg(process.pid, 0)
-                except ProcessLookupError:
-                    return False
-                except PermissionError:
-                    return True
-                return True
-
-            def stop_process_group():
-                if process is None:
-                    return
-                try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                deadline = time.monotonic() + 3
-                while time.monotonic() < deadline:
-                    process.poll()
-                    if not process_group_exists():
-                        break
-                    time.sleep(0.05)
-                if process_group_exists():
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                deadline = time.monotonic() + 3
-                while time.monotonic() < deadline:
-                    process.poll()
-                    if not process_group_exists():
-                        break
-                    time.sleep(0.05)
-                if process.poll() is None:
-                    try:
-                        process.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        pass
-
-            def handle_signal(signum, _frame):
-                print("Tokei sync error: supervisor received signal {}".format(signum),
-                      file=sys.stderr)
-                stop_process_group()
-                sys.exit(124)
-
-            signal.signal(signal.SIGTERM, handle_signal)
-            signal.signal(signal.SIGINT, handle_signal)
-            process = subprocess.Popen(
-                ["/bin/sh", script, "__tokei_locked__", str(lock_fd),
-                 repo, lock_path, device_id],
-                pass_fds=(lock_fd,),
-                start_new_session=True,
-                env=child_env,
-            )
-            try:
-                return_code = process.wait(timeout=240)
-            except subprocess.TimeoutExpired:
-                print("Tokei sync error: 同步事务超过 240 秒，已终止进程组",
-                      file=sys.stderr)
-                stop_process_group()
-                sys.exit(124)
-            sys.exit(return_code)
-        except (OSError, ValueError, json.JSONDecodeError,
-                subprocess.CalledProcessError) as error:
-            print("Tokei sync error: 同步配置或仓库不可用: {}".format(error),
-                  file=sys.stderr)
-            sys.exit(20)
-        PY
-        fi
-
-        [ "$#" -eq 5 ] || fail 75 "同步锁参数不完整"
-        lock_fd="$2"
-        repo="$3"
-        lock_path="$4"
-        device_id="$5"
-
-        # 拒绝绕过锁直接进入事务，并确认继承的描述符指向当前仓库锁文件。
-        python3 - "$lock_fd" "$lock_path" <<'PY' \
-          || fail 75 "无法确认同步锁"
-        import fcntl
-        import os
-        import sys
-
-        try:
-            descriptor = int(sys.argv[1])
-            expected = os.stat(sys.argv[2])
-            actual = os.fstat(descriptor)
-            if (expected.st_dev, expected.st_ino) != (actual.st_dev, actual.st_ino):
-                raise OSError("lock descriptor mismatch")
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except (OSError, ValueError):
-            sys.exit(1)
-        PY
-
-        export GIT_TERMINAL_PROMPT=0
-        export GIT_EDITOR=true
-        export GIT_SEQUENCE_EDITOR=true
-        export GIT_SSH_COMMAND='/usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=15 -o ConnectionAttempts=2 -o ServerAliveInterval=15 -o ServerAliveCountMax=2'
-        export GIT_SSH_VARIANT=ssh
-        export GIT_ASKPASS=/usr/bin/false
-        export SSH_ASKPASS=/usr/bin/false
-        export GCM_INTERACTIVE=Never
-        export SSH_ASKPASS_REQUIRE=never
-        cd "$repo" || fail 20 "无法进入同步目录"
-
-        git_dir=$(sync_git rev-parse --absolute-git-dir 2>/dev/null) \
-          || fail 20 "同步目录不是有效的 Git 仓库"
-        declared_root=$(sync_git rev-parse --show-toplevel 2>/dev/null) \
-          || fail 20 "无法读取同步仓库工作树"
-        declared_root=$(cd -- "$declared_root" 2>/dev/null && /bin/pwd -P) \
-          || fail 20 "无法解析同步仓库工作树"
-        current_root=$(/bin/pwd -P)
-        [ "$declared_root" = "$current_root" ] \
-          || fail 20 "同步仓库 core.worktree 指向其他目录，已停止"
-        [ "$git_dir/tokei-sync.lock" = "$lock_path" ] \
-          || fail 75 "同步仓库与锁文件不匹配"
-        marker="$git_dir/tokei-sync-rebase"
-        rebase_merge="$git_dir/rebase-merge"
-        rebase_apply="$git_dir/rebase-apply"
-        device_pathspec=":(icase,literal)$device_id.json"
-        exclude_pathspec=":(exclude,icase,literal)$device_id.json"
-        peer_json_pathspec=":(top,glob)*.json"
-
-        validate_marker() {
-          [ -f "$marker" ] || return 1
-          [ "$(sed -n '1p' "$marker" 2>/dev/null)" = "tokei-sync-rebase-v2" ] \
-            || return 1
-          [ "$(sed -n '2p' "$marker" 2>/dev/null)" = "refs/heads/main" ] \
-            || return 1
-          [ "$(sed -n '4p' "$marker" 2>/dev/null)" = "origin/main" ] \
-            || return 1
-          marker_onto=$(sed -n '5p' "$marker" 2>/dev/null)
-          [ -n "$marker_onto" ] || return 1
-          resolved_onto=$(sync_git rev-parse --verify "$marker_onto^{commit}" 2>/dev/null) \
-            || return 1
-          [ "$resolved_onto" = "$marker_onto" ] || return 1
-        }
-
-        if [ -d "$rebase_merge" ] || [ -d "$rebase_apply" ]; then
-          if [ -d "$rebase_merge" ] && [ ! -d "$rebase_apply" ] \
-            && validate_marker; then
-            expected_head=$(sed -n '3p' "$marker")
-            expected_onto=$(sed -n '5p' "$marker")
-            actual_head=$(cat "$rebase_merge/orig-head" 2>/dev/null || true)
-            actual_branch=$(cat "$rebase_merge/head-name" 2>/dev/null || true)
-            actual_onto=$(cat "$rebase_merge/onto" 2>/dev/null || true)
-            if [ "$actual_head" = "$expected_head" ] \
-              && [ "$actual_branch" = "refs/heads/main" ] \
-              && [ "$actual_onto" = "$expected_onto" ]; then
-              fail 21 "检测到 Tokei 上次遗留的 rebase，现场已保留，请人工确认"
-            fi
-          fi
-          fail 21 "检测到未完成或无法确认归属的 rebase，现场已保留"
-        elif [ -f "$marker" ]; then
-          validate_marker || fail 21 "发现格式异常的 Tokei rebase 标记，现场已保留"
-          fail 21 "发现 Tokei 遗留的 rebase 标记，现场已保留，请人工确认"
-        fi
-
-        for operation in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_START; do
-          operation_path=$(sync_git rev-parse --git-path "$operation")
-          [ ! -e "$operation_path" ] \
-            || fail 21 "检测到未完成的 $operation，已停止且未改动仓库"
-        done
-        sequencer_path=$(sync_git rev-parse --git-path sequencer)
-        [ ! -d "$sequencer_path" ] \
-          || fail 21 "检测到未完成的 Git sequencer 操作，已停止且未改动仓库"
-        unmerged_state=$(sync_git ls-files -u) || fail 21 "无法检查索引冲突状态"
-        [ -z "$unmerged_state" ] \
-          || fail 21 "索引包含未解决冲突，已停止且未改动仓库"
-
-        branch=$(sync_git symbolic-ref --quiet --short HEAD 2>/dev/null) \
-          || fail 22 "同步仓库处于 detached HEAD，已停止"
-        [ "$branch" = "main" ] \
-          || fail 22 "同步仓库必须位于 main 分支，当前为 $branch"
-
-        sync_git remote get-url origin >/dev/null 2>&1 \
-          || fail 20 "同步仓库缺少 origin 远端"
-        sync_git fetch origin main || fail 25 "拉取 origin/main 失败"
-        sync_git show-ref --verify --quiet refs/remotes/origin/main \
-          || fail 25 "origin/main 不存在"
-        tracked_peer_files=$(sync_git ls-files --cached -- \
-          "$peer_json_pathspec" "$exclude_pathspec") \
-          || fail 23 "无法枚举其他设备快照"
-        if [ -n "$tracked_peer_files" ]; then
-          sync_git restore --source=HEAD --staged --worktree -- \
-            "$peer_json_pathspec" "$exclude_pathspec" \
-            || fail 23 "无法恢复其他设备快照"
-        fi
-        other_changes=$(sync_git status --porcelain=v1 --untracked-files=all \
-          -- . "$exclude_pathspec") \
-          || fail 23 "无法检查同步仓库工作区状态"
-        [ -z "$other_changes" ] \
-          || fail 23 "同步仓库包含本机快照以外的未提交改动"
-
-        ensure_local_commits_only_device() {
-          audit_base=$(sync_git rev-parse --verify "$1^{commit}") \
-            || fail 23 "无法固定待审计基线"
-          audit_target=$(sync_git rev-parse --verify "$2^{commit}") \
-            || fail 23 "无法固定待审计提交"
-          audit_commits=$(sync_git rev-list --reverse "$audit_base..$audit_target") \
-            || fail 23 "无法列出本地待推送提交"
-          for audit_commit in $audit_commits; do
-            audit_parent_line=$(sync_git rev-list --parents -n 1 "$audit_commit") \
-              || fail 23 "无法读取待推送提交的父提交"
-            set -- $audit_parent_line
-            [ "$#" -eq 2 ] \
-              || fail 23 "本地待推送历史包含 merge 或 root 提交"
-            audit_parent="$2"
-
-            if sync_git diff-tree --quiet --no-renames "$audit_parent" "$audit_commit" --; then
-              fail 23 "本地待推送历史包含空提交"
-            else
-              audit_status="$?"
-              [ "$audit_status" -eq 1 ] \
-                || fail 23 "无法审计待推送提交内容"
-            fi
-
-            if sync_git diff-tree --quiet --no-renames "$audit_parent" "$audit_commit" \
-              -- "$device_pathspec"; then
-              fail 23 "待推送提交没有修改本机设备快照"
-            else
-              audit_status="$?"
-              [ "$audit_status" -eq 1 ] \
-                || fail 23 "无法审计本机设备快照提交"
-            fi
-
-            if sync_git diff-tree --quiet --no-renames "$audit_parent" "$audit_commit" \
-              -- . "$exclude_pathspec"; then
-              :
-            else
-              audit_status="$?"
-              [ "$audit_status" -ne 1 ] \
-                || fail 23 "待推送提交触碰了其他设备或非快照文件"
-              fail 23 "无法审计待推送提交的其他路径"
-            fi
-          done
-        }
-
-        pre_snapshot_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-          || fail 23 "无法固定快照前本地提交"
-        pre_snapshot_base=$(sync_git rev-parse --verify "origin/main^{commit}") \
-          || fail 23 "无法固定快照前远端提交"
-        ensure_local_commits_only_device "$pre_snapshot_base" "$pre_snapshot_head"
-        verified_pre_snapshot_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-          || fail 23 "无法复核快照前本地提交"
-        [ "$verified_pre_snapshot_head" = "$pre_snapshot_head" ] \
-          || fail 23 "快照前历史审计期间 HEAD 已被其他进程修改"
-        python3 - "$HOME/.tokei/usage.30s.py" "$repo" "$device_id" <<'PY' \
-          || fail 24 "生成本机数据快照失败"
-        import importlib.util
-        import sys
-
-        script_path, sync_dir, device_id = sys.argv[1:]
-        spec = importlib.util.spec_from_file_location("tokei_usage_sync", script_path)
-        if spec is None or spec.loader is None:
-            raise RuntimeError("无法加载 usage 脚本")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        module._load_tokei_config = lambda: {
-            "sync_dir": sync_dir,
-            "device_id": device_id,
-        }
-        writer = getattr(module, "write_sync_snapshot", None)
-        if not callable(writer):
-            raise RuntimeError("usage 脚本缺少 write_sync_snapshot")
-        raise SystemExit(writer())
-        PY
-
-        matches=$(sync_git ls-files --cached --others --exclude-standard \
-          -- "$device_pathspec") \
-          || fail 24 "无法检查本机设备快照"
-        match_count=$(printf '%s\n' "$matches" \
-          | awk 'NF { count++ } END { print count + 0 }')
-        [ "$match_count" -eq 1 ] \
-          || fail 24 "本机设备快照缺失或存在大小写重名文件"
-
-        other_changes=$(sync_git status --porcelain=v1 --untracked-files=all \
-          -- . "$exclude_pathspec") \
-          || fail 23 "无法检查生成快照后的工作区状态"
-        [ -z "$other_changes" ] \
-          || fail 23 "生成快照时检测到其他文件被修改"
-
-        sync_git add -- "$device_pathspec" || fail 26 "暂存本机快照失败"
-        if ! sync_git diff --cached --quiet -- "$device_pathspec"; then
-          sync_git commit --only -m "tokei sync $device_id" -- "$device_pathspec" \
-            || fail 26 "提交本机快照失败"
-        fi
-        post_commit_changes=$(sync_git status --porcelain=v1 --untracked-files=all) \
-          || fail 26 "无法检查提交后的工作区状态"
-        [ -z "$post_commit_changes" ] \
-          || fail 26 "提交后同步仓库仍有未提交改动"
-        post_commit_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-          || fail 23 "无法固定提交后的本地提交"
-        post_commit_base=$(sync_git rev-parse --verify "origin/main^{commit}") \
-          || fail 23 "无法固定提交后的审计基线"
-        ensure_local_commits_only_device "$post_commit_base" "$post_commit_head"
-        verified_post_commit_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-          || fail 23 "无法复核提交后的本地提交"
-        [ "$verified_post_commit_head" = "$post_commit_head" ] \
-          || fail 23 "提交后历史审计期间 HEAD 已被其他进程修改"
-
-        write_marker() {
-          marker_head="$1"
-          marker_onto="$2"
-          marker_tmp="$marker.tmp.$$"
-          umask 077
-          {
-            printf 'tokei-sync-rebase-v2\n'
-            printf 'refs/heads/main\n'
-            printf '%s\n' "$marker_head"
-            printf 'origin/main\n'
-            printf '%s\n' "$marker_onto"
-            printf 'pid=%s\n' "$$"
-            date -u '+started_at=%Y-%m-%dT%H:%M:%SZ'
-          } > "$marker_tmp" || fail 28 "无法写入 rebase 恢复标记"
-          mv -f "$marker_tmp" "$marker" || fail 28 "无法保存 rebase 恢复标记"
-        }
-
-        rebase_onto_origin() {
-          pre_rebase_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-            || fail 27 "无法读取 rebase 前提交"
-          pre_rebase_onto=$(sync_git rev-parse --verify "origin/main^{commit}") \
-            || fail 27 "无法读取 rebase 上游提交"
-          ensure_local_commits_only_device "$pre_rebase_onto" "$pre_rebase_head"
-          checked_rebase_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-            || fail 27 "无法复核 rebase 前提交"
-          [ "$checked_rebase_head" = "$pre_rebase_head" ] \
-            || fail 23 "rebase 前 HEAD 已被其他进程修改"
-          if sync_git merge-base --is-ancestor "$pre_rebase_onto" "$pre_rebase_head"; then
-            return 0
-          fi
-          write_marker "$pre_rebase_head" "$pre_rebase_onto"
-          if sync_git rebase --merge "$pre_rebase_onto"; then
-            rm -f "$marker"
-            return 0
-          fi
-          if [ -d "$rebase_merge" ] || [ -d "$rebase_apply" ]; then
-            fail 27 "rebase 未完成，现场与恢复标记已保留，请人工检查同步仓库"
-          fi
-          rm -f "$marker"
-          fail 27 "本机快照无法安全 rebase 到 origin/main"
-        }
-
-        attempt=1
-        while [ "$attempt" -le 3 ]; do
-          rebase_onto_origin
-          candidate_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-            || fail 23 "无法固定 push 候选提交"
-          audit_base=$(sync_git rev-parse --verify "origin/main^{commit}") \
-            || fail 23 "无法固定 push 审计基线"
-          ensure_local_commits_only_device "$audit_base" "$candidate_head"
-          push_changes=$(sync_git status --porcelain=v1 --untracked-files=all) \
-            || fail 23 "无法检查 push 前的工作区状态"
-          [ -z "$push_changes" ] \
-            || fail 23 "push 前同步仓库出现未提交改动"
-          push_head=$(sync_git rev-parse --verify "HEAD^{commit}") \
-            || fail 23 "无法复核 push 前 HEAD"
-          [ "$push_head" = "$candidate_head" ] \
-            || fail 23 "审计后 HEAD 已被其他进程修改"
-          if sync_git push origin "$candidate_head:refs/heads/main"; then
-            pushed_head=$(sync_git rev-parse --verify "HEAD^{commit}" 2>/dev/null || true)
-            [ "$pushed_head" = "$candidate_head" ] \
-              || fail 23 "push 期间 HEAD 已被其他进程修改"
-            printf '多设备同步完成\n'
-            exit 0
-          fi
-
-          sync_git fetch origin main || fail 25 "push 失败后重新拉取 origin/main 失败"
-          retry_head=$(sync_git rev-parse --verify "HEAD^{commit}" 2>/dev/null || true)
-          [ "$retry_head" = "$candidate_head" ] \
-            || fail 23 "push 重试前 HEAD 已被其他进程修改"
-          if sync_git merge-base --is-ancestor "$candidate_head" origin/main; then
-            printf '远端已包含本机同步提交\n'
-            exit 0
-          fi
-          if sync_git merge-base --is-ancestor origin/main "$candidate_head"; then
-            fail 29 "远端没有竞争更新，push 仍失败，请检查认证或分支权限"
-          fi
-          [ "$attempt" -lt 3 ] || fail 29 "远端持续更新，三次同步重试均失败"
-          /bin/sleep "$attempt"
-          attempt=$((attempt + 1))
-          printf '检测到其他设备同时更新，正在重试 %s/3\n' "$attempt"
-        done
-
-        fail 29 "push 失败"
-        SH
-        chmod +x ~/.tokei/tokei-sync.sh
-        (crontab -l 2>/dev/null | grep -v 'tokei-sync.sh'; echo '*/30 * * * * ~/.tokei/tokei-sync.sh') | crontab -
-        """
+        Self.linuxInstaller?.command(remote: remote) ?? L("<未配置 git remote>")
     }
 
     func copyBlock(_ text: String) -> some View {

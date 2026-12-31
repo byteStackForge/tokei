@@ -3,15 +3,15 @@ import Foundation
 enum AppMetadata {
     static let displayName = "Tokei Pulse"
     static let releaseAssetBaseName = "TokeiPulse"
-    static let version = "1.0.8"
+    static let version = "1.0.9"
 
     static let githubRepositorySlug = "byteStackForge/tokei"
     static let giteeRepositorySlug = "Engineer-Shuaishuai/tokei"
     static let developmentBranch = "personal/dev"
 
     static let upstreamRepositorySlug = "cclank/tokei"
-    static let syncedUpstreamVersion = "v1.0.68"
-    static let syncedUpstreamCommit = "1212a5446df7596996b475208d6c0eede4940bbb"
+    static let syncedUpstreamVersion = "v1.0.69"
+    static let syncedUpstreamCommit = "a7a61256cbbf87207b327a33394fe98633116005"
 
     static let githubRepositoryURL = URL(string: "https://github.com/\(githubRepositorySlug)")!
     static let giteeRepositoryURL = URL(string: "https://gitee.com/\(giteeRepositorySlug)")!

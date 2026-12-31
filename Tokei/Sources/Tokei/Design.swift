@@ -186,34 +186,54 @@ enum Theme {
     )
 }
 
+/// The same local, monochrome paths are bundled by the macOS and Tauri builds.
+/// No product discovery or network image loading takes place during rendering.
+enum ProductArtwork {
+    private static let images = NSCache<NSString, NSImage>()
+
+    static func image(_ id: String?) -> NSImage? {
+        guard let id, !id.isEmpty, !id.contains("/"), !id.contains(".") else { return nil }
+        let name: String
+        switch id {
+        case "qoderwork", "qodercli", "qodercli_cn": name = "qoder"
+        case "workbuddy-ai": name = "workbuddy"
+        case "cursor": name = "grok" // Grok Build desktop
+        case "qwenwork": name = "qwencode"
+        case "musecode": name = "muse"
+        default: name = id
+        }
+        if let cached = images.object(forKey: name as NSString) { return cached }
+        let bundle: Bundle
+        #if SWIFT_PACKAGE
+        bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
+        #else
+        bundle = .main
+        #endif
+        guard let url = bundle.url(forResource: name, withExtension: "svg", subdirectory: "ToolArt/marks"),
+              let image = NSImage(contentsOf: url), image.isValid else { return nil }
+        image.isTemplate = true
+        images.setObject(image, forKey: name as NSString)
+        return image
+    }
+}
+
 // 卡片和分享图共用同一个标题标记。
 struct ToolCardMarker: View {
     let toolID: String?
     let tint: Color
+    var size: CGFloat = 16
 
     var body: some View {
-        if toolID == "muse" {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(Color.white.gradient)
-                .frame(width: 16, height: 16)
-                .overlay {
-                    Path { path in
-                        path.move(to: CGPoint(x: 2.5, y: 7.5))
-                        path.addQuadCurve(to: CGPoint(x: 5, y: 4.5), control: CGPoint(x: 4.5, y: 4))
-                        path.addLine(to: CGPoint(x: 4, y: 11.5))
-                        path.addLine(to: CGPoint(x: 8.5, y: 5))
-                        path.addLine(to: CGPoint(x: 8, y: 11.5))
-                        path.addLine(to: CGPoint(x: 11.5, y: 6.5))
-                        path.addLine(to: CGPoint(x: 11, y: 11.5))
-                        path.addQuadCurve(to: CGPoint(x: 13.5, y: 9), control: CGPoint(x: 11.5, y: 12))
-                    }
-                    .stroke(Theme.museInk, style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
-                }
-                .accessibilityHidden(true)
-        } else {
-            Circle().fill(tint.gradient).frame(width: 8, height: 8)
-                .shadow(color: tint.opacity(0.6), radius: 3)
+        Group {
+            if let image = ProductArtwork.image(toolID) {
+                Image(nsImage: image).resizable().renderingMode(.template).scaledToFit()
+            } else {
+                Image(systemName: "square.grid.2x2.fill").resizable().scaledToFit()
+            }
         }
+        .foregroundStyle(tint)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -593,6 +613,21 @@ struct StatBar: View {
     }
 }
 
+enum CardNumber {
+    static func text(_ value: String, size: CGFloat, weight: Font.Weight = .regular,
+                     design: Font.Design = .monospaced) -> Text {
+        let font = Font.system(size: size, weight: weight, design: design)
+        guard let last = value.last, last == "亿" || last == "億" else { // l10n-ignore
+            return Text(verbatim: value).font(font)
+        }
+        let digits = Text(verbatim: String(value.dropLast())).font(font)
+        let unit = Text(verbatim: String(last))
+            .font(.system(size: size * 0.83, weight: weight, design: design))
+            .baselineOffset(size * 0.075)
+        return Text("\(digits)\(unit)")
+    }
+}
+
 // 指标格子:图标 + 标签 + 等宽数值。
 struct MetricCell: View {
     var icon: String
@@ -619,8 +654,7 @@ struct MetricCell: View {
                     }
                 }
                 .foregroundStyle(Theme.tTertiary)
-                Text(value)
-                    .font(.system(size: Theme.fontSize(13), design: .monospaced))
+                CardNumber.text(value, size: Theme.fontSize(13))
                     .panelTitleWeight()
                     .panelAccentTextColor(Theme.tPrimary)
                     .lineLimit(1)
@@ -670,8 +704,7 @@ struct CostHeadline: View {
     var tint: Color
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(value)
-                .font(.system(size: Theme.fontSize(24), design: .rounded))
+            CardNumber.text(value, size: Theme.fontSize(24), design: .rounded)
                 .panelTitleWeight()
                 .panelAccentTextColor(Theme.tPrimary)
                 .contentTransition(.numericText())

@@ -201,7 +201,7 @@ private enum UpdaterSecurityCheck {
         let installStatus = try run(
             "/bin/bash",
             [workspace.scriptURL.path, workspace.dmgURL.path, workspace.mountURL.path,
-             installedApp.path, workspace.rootURL.path, backupURL.path, previousPID]
+             installedApp.path, workspace.rootURL.path, backupURL.path, previousPID, "1.0.0"]
         )
         try expect(installStatus == 0, "installer should replace a valid app")
         try expect(!previousProcess.isRunning,
@@ -238,7 +238,7 @@ private enum UpdaterSecurityCheck {
             "/bin/bash",
             [invalidWorkspace.scriptURL.path, invalidWorkspace.dmgURL.path,
              invalidWorkspace.mountURL.path, installedApp.path, invalidWorkspace.rootURL.path,
-             invalidWorkspace.backupURL(for: installedApp).path, previousPID]
+             invalidWorkspace.backupURL(for: installedApp).path, previousPID, "1.0.0"]
         )
         try expect(invalidStatus != 0, "installer should reject a tampered app")
         let preservedVersion = try String(

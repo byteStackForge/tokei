@@ -582,6 +582,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.primeCachedUsage()
         store.refresh()
         store.sitReminder.updateRunning()
+        if !Updater.isLocalBuild, LoginItemManager.isInstalled(Bundle.main.bundleURL) {
+            Task { @MainActor in await LoginItemManager.shared.configureAtLaunch() }
+        }
         ExchangeRateStore.shared.refreshIfNeeded()
         Updater.shared.startAutomaticChecks()
         ActivityReporter.shared.reportLaunchIfNeeded(appVersion: Updater.releaseTag)
