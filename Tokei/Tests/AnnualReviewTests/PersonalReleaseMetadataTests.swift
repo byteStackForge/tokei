@@ -4,7 +4,7 @@ import XCTest
 final class PersonalReleaseMetadataTests: XCTestCase {
     func testPersonalIdentityAndIndependentVersion() {
         XCTAssertEqual(AppMetadata.displayName, "Tokei Pulse")
-        XCTAssertEqual(AppMetadata.version, "1.0.7")
+        XCTAssertEqual(AppMetadata.version, "1.0.8")
         XCTAssertEqual(Updater.releaseTag, AppMetadata.version)
         XCTAssertEqual(AppMetadata.syncedUpstreamVersion, "v1.0.68")
         XCTAssertEqual(AppMetadata.githubRepositorySlug, "byteStackForge/tokei")
@@ -13,16 +13,16 @@ final class PersonalReleaseMetadataTests: XCTestCase {
 
     func testReleaseAssetsUseTheSameNameOnBothPlatforms() {
         XCTAssertEqual(
-            AppMetadata.githubDownloadURL(for: "1.0.7")?.absoluteString,
-            "https://github.com/byteStackForge/tokei/releases/download/1.0.7/TokeiPulse-1.0.7.dmg"
+            AppMetadata.githubDownloadURL(for: "1.0.8")?.absoluteString,
+            "https://github.com/byteStackForge/tokei/releases/download/1.0.8/TokeiPulse-1.0.8.dmg"
         )
         XCTAssertEqual(
-            AppMetadata.giteeDownloadURL(for: "1.0.7")?.absoluteString,
-            "https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.7/TokeiPulse-1.0.7.dmg"
+            AppMetadata.giteeDownloadURL(for: "1.0.8")?.absoluteString,
+            "https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.8/TokeiPulse-1.0.8.dmg"
         )
         XCTAssertEqual(
-            AppMetadata.githubChecksumURL(for: "1.0.7")?.lastPathComponent,
-            "TokeiPulse-1.0.7.dmg.sha256"
+            AppMetadata.githubChecksumURL(for: "1.0.8")?.lastPathComponent,
+            "TokeiPulse-1.0.8.dmg.sha256"
         )
         XCTAssertEqual(AppMetadata.skillURL.host, "raw.githubusercontent.com")
         XCTAssertTrue(AppMetadata.skillURL.path.contains("personal/dev"))

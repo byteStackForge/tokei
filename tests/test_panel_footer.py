@@ -129,6 +129,66 @@ class PanelFooterLayoutTests(unittest.TestCase):
         self.assertGreaterEqual(quota.count(".floatingGlassBlock("), 6)
         self.assertGreaterEqual(date_range.count(".floatingGlassBlock("), 5)
 
+    def test_session_count_badge_shows_instant_hover_tooltip(self):
+        card_head_start = self.panel.index("func cardHead(")
+        card_head = self.panel[card_head_start:self.panel.index("func cardHeadPlain(", card_head_start)]
+        self.assertIn("SessionBadgeAnchorsKey", card_head)
+        self.assertIn(".onHover", card_head)
+        self.assertIn("hoveredSessionBadgeID", card_head)
+        self.assertIn(".accessibilityLabel(Text(badgeHelp))", card_head)
+        self.assertIn(".overlayPreferenceValue(SessionBadgeAnchorsKey.self)", self.panel)
+        self.assertIn('sessionsHelp: L("%@ · %@ 条回复（该时段内已记录）"', self.panel)
+
+    def test_agent_ordering_defaults_to_codex_claude_gemini(self):
+        menu_tokens = (ROOT / "Tokei/Sources/Tokei/MenuBarTokens.swift").read_text(encoding="utf-8")
+        self.assertIn("case codex, claude, antigravity, grok", menu_tokens)
+
+        quota_proj = (ROOT / "Tokei/Sources/Tokei/QuotaHistoryProjection.swift").read_text(encoding="utf-8")
+        proj_enum = quota_proj[quota_proj.index("enum QuotaHistoryTool"):quota_proj.index("var id:", quota_proj.index("enum QuotaHistoryTool"))]
+        self.assertLess(proj_enum.index("case codex"), proj_enum.index("case claude"))
+        self.assertLess(proj_enum.index("case claude"), proj_enum.index("case antigravity"))
+
+        quota_view = (ROOT / "Tokei/Sources/Tokei/QuotaHistoryView.swift").read_text(encoding="utf-8")
+        self.assertIn("@State private var tool: QuotaHistoryTool = .codex", quota_view)
+
+        agents_start = self.panel.index("private var agentSettingEntries")
+        agents_block = self.panel[agents_start:self.panel.index("var settingsAgentsSection", agents_start)]
+        self.assertLess(agents_block.index('id: "codex"'), agents_block.index('id: "claude"'))
+        self.assertLess(agents_block.index('id: "claude"'), agents_block.index('id: "gemini"'))
+
+    def test_hover_panel_and_menu_bar_typography_threshold_auto_gradient(self):
+        menu_style = (ROOT / "Tokei/Sources/Tokei/MenuBarStyle.swift").read_text(encoding="utf-8")
+        self.assertIn("case autoGradient", menu_style)
+        self.assertIn("case thresholds", menu_style)
+        self.assertIn("enum MenuBarTextWeight", menu_style)
+        self.assertIn("enum MenuBarTextTypography", menu_style)
+        self.assertIn("enum MenuBarAutoGradient", menu_style)
+        self.assertIn("struct MenuBarTokenThresholdRule", menu_style)
+
+        self.assertIn('L("悬停显示状态面板")', self.panel)
+        self.assertIn("$showsPanelOnHover", self.panel)
+        self.assertIn("menuBarAutoGradientEditor", self.panel)
+        self.assertIn("menuBarAutoStopHexesRaw", self.panel)
+        self.assertIn('L("恢复初始")', self.panel)
+        self.assertIn("menuBarThresholdRulesEditor", self.panel)
+        self.assertIn('settingsControlRow(L("文字大小"))', self.panel)
+        self.assertIn('settingsControlRow(L("文字粗细"))', self.panel)
+        self.assertIn("func settingsControlRow<C: View>", self.panel)
+
+        hover_swift = (ROOT / "Tokei/Sources/Tokei/PanelHoverPresentation.swift").read_text(encoding="utf-8")
+        self.assertIn("struct PanelHoverPresentation", hover_swift)
+        self.assertIn("struct PanelHoverIntent", hover_swift)
+
+    def test_settings_profiles_section_and_catalog_exist(self):
+        self.assertIn("settingsProfilesSection", self.panel)
+        self.assertIn('L("配置方案")', self.panel)
+        self.assertIn('L("导出…")', self.panel)
+        self.assertIn('L("保存当前配置…")', self.panel)
+        self.assertIn('L("导入…")', self.panel)
+        profiles_swift = (ROOT / "Tokei/Sources/Tokei/SettingsProfiles.swift").read_text(encoding="utf-8")
+        self.assertIn("enum TokeiSettingsCatalog", profiles_swift)
+        self.assertIn("final class TokeiSettingsProfileStore", profiles_swift)
+
 
 if __name__ == "__main__":
     unittest.main()

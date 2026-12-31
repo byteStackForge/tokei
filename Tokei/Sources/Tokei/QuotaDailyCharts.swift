@@ -62,7 +62,7 @@ final class QuotaDailyCharts {
             guard let day = formatter.date(from: point.d) else { continue }
             let start = calendar.startOfDay(for: day)
             if result.pointsByDay[start] == nil { result.pointsByDay[start] = point }
-            for (tool, tokens) in [("Claude Code", point.c), ("Codex", point.x), ("Grok", point.g)] {
+            for (tool, tokens) in [("Codex", point.x), ("Claude Code", point.c), ("Grok", point.g)] {
                 result.bars.append(.init(id: "\(point.d)-\(tool)", day: day, tool: tool, tokens: tokens))
             }
         }

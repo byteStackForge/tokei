@@ -1908,6 +1908,28 @@ private final class PanelLabelFormatters {
     }
 }
 
+enum TokenUnitStyle: String, CaseIterable, Identifiable, Sendable {
+    case localized
+    case compactLatin
+
+    static let defaultsKey = "tokenUnitStyle"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .localized: return L("跟随语言")
+        case .compactLatin: return "K / M / B"
+        }
+    }
+
+    static func persisted(in defaults: UserDefaults = .standard) -> TokenUnitStyle {
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .localized
+    }
+
+    static var current: TokenUnitStyle { persisted() }
+}
+
 enum Fmt {
     static func credits(_ n: Double) -> String {
         if abs(n.rounded() - n) < 0.000_001 {
@@ -1919,9 +1941,13 @@ enum Fmt {
     }
 
     static func human(_ n: Int) -> String {
+        human(n, unitStyle: TokenUnitStyle.current)
+    }
+
+    static func human(_ n: Int, unitStyle: TokenUnitStyle) -> String {
         let v = Double(n)
-        // 中文按「亿」进位；其他语言用国际通行的 B（十亿）。
-        if L10n.isChinese {
+        // 跟随语言时中文按「亿」进位；K / M / B 或其他语言统一用国际通行的 M / B。
+        if unitStyle == .localized && L10n.isChinese {
             if v >= 100_000_000 { return String(format: "%.1f", v / 100_000_000) + L("亿") }
         } else if v >= 1_000_000_000 {
             return String(format: "%.1fB", v / 1_000_000_000)

@@ -424,6 +424,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var popoverWorkspaceObservers: [NSObjectProtocol] = []
     private var appearanceObserver: NSObjectProtocol?
     private var accessibilityObserver: NSObjectProtocol?
+    private var hoverSettingObserver: NSObjectProtocol?
+    private var hoverMouseLocalMonitor: Any?
+    private var hoverMouseGlobalMonitor: Any?
+    private var hoverIntent = PanelHoverIntent()
+    private var hoverTransitionWorkItem: DispatchWorkItem?
+    private var popoverPresentedByHover = false
     private var activeMenuTrackingDepth = 0
     private var lastAntigravityCheckAt = Date.distantPast
     private var menuBarCycleObserver: AnyCancellable?
@@ -501,6 +507,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 self?.applyPanelAppearance()
             }
+        }
+        hoverSettingObserver = NotificationCenter.default.addObserver(
+            forName: PanelHoverSettings.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.configureHoverPresentation()
+            }
+        }
+        MainActor.assumeIsolated {
+            configureHoverPresentation()
         }
         accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
@@ -898,6 +914,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     private func dismissPopoverImmediately() {
+        cancelHoverTransition()
+        popoverPresentedByHover = false
         removePopoverSpaceDismissObservers()
         guard menuPanel?.isShown == true else { return }
         menuPanel.dismiss()
@@ -1016,20 +1034,175 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if menuPanel.isShown {
             dismissPopoverImmediately()
         } else {
-            if pendingExplicitInitialMode {
-                pendingExplicitInitialMode = false
-            } else {
-                let targetPage = PanelLandingPage.resolvedPageOnOpen(currentPage: panelLayout.page)
-                panelLayout.setPageForOpen(targetPage.rawValue)
+            presentPopover(anchorButton: b, presentedByHover: false)
+        }
+    }
+
+    @MainActor private func presentPopover(anchorButton b: NSStatusBarButton, presentedByHover: Bool) {
+        cancelHoverTransition()
+        popoverAnchorButton = b
+        popoverPresentedByHover = presentedByHover
+        if pendingExplicitInitialMode {
+            pendingExplicitInitialMode = false
+        } else {
+            let targetPage = PanelLandingPage.resolvedPageOnOpen(currentPage: panelLayout.page)
+            panelLayout.setPageForOpen(targetPage.rawValue)
+        }
+        store.refreshForPanel()
+        ExchangeRateStore.shared.refreshIfNeeded()
+        updatePanelLayout(for: b)
+        applyPanelAppearance()
+        menuPanel.panelContentController.hostingController.view.layoutSubtreeIfNeeded()
+        menuPanel.show(anchoredTo: b, contentSize: panelLayout.contentSize, makeKey: !presentedByHover)
+        followAnchorWindow(of: b)
+        installPopoverSpaceDismissObservers()
+    }
+
+    // MARK: - 悬停显示状态面板
+
+    @MainActor private func configureHoverPresentation() {
+        if PanelHoverSettings.isEnabled {
+            installHoverMouseMonitors()
+        } else {
+            removeHoverMouseMonitors()
+            cancelHoverTransition()
+        }
+    }
+
+    @MainActor private func installHoverMouseMonitors() {
+        guard hoverMouseLocalMonitor == nil, hoverMouseGlobalMonitor == nil else { return }
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        hoverMouseLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            let type = event.type
+            MainActor.assumeIsolated {
+                self?.handleHoverMouseEvent(type)
             }
-            store.refreshForPanel()
-            ExchangeRateStore.shared.refreshIfNeeded()
-            updatePanelLayout(for: b)
-            applyPanelAppearance()
-            menuPanel.panelContentController.hostingController.view.layoutSubtreeIfNeeded()
-            menuPanel.show(anchoredTo: b, contentSize: panelLayout.contentSize)
-            followAnchorWindow(of: b)
-            installPopoverSpaceDismissObservers()
+            return event
+        }
+        hoverMouseGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            let type = event.type
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.handleHoverMouseEvent(type)
+                }
+            }
+        }
+    }
+
+    @MainActor private func removeHoverMouseMonitors() {
+        if let hoverMouseLocalMonitor {
+            NSEvent.removeMonitor(hoverMouseLocalMonitor)
+            self.hoverMouseLocalMonitor = nil
+        }
+        if let hoverMouseGlobalMonitor {
+            NSEvent.removeMonitor(hoverMouseGlobalMonitor)
+            self.hoverMouseGlobalMonitor = nil
+        }
+    }
+
+    @MainActor private func handleHoverMouseEvent(_ eventType: NSEvent.EventType) {
+        guard PanelHoverSettings.isEnabled else { return }
+        if eventType != .mouseMoved {
+            if hoverIntent.pending == .show {
+                cancelHoverTransition()
+            }
+            return
+        }
+        refreshStatusItemHoverState()
+    }
+
+    @MainActor private func statusItemHoverRegions() -> [NSRect] {
+        guard let button = statusItem?.button,
+              statusItem.isVisible,
+              let window = button.window else { return [] }
+        let real = window.convertToScreen(button.convert(button.bounds, to: nil))
+        guard real.width > 0, real.height > 0 else { return [] }
+        let screens = NSScreen.screens
+        guard let home = screens.first(where: { $0.frame.intersects(real) }) else {
+            return [real]
+        }
+        let rightInset = home.frame.maxX - real.maxX
+        var regions = [real]
+        for screen in screens where !screen.frame.equalTo(home.frame) {
+            let menuBarHeight = screen.frame.maxY - screen.visibleFrame.maxY
+            guard menuBarHeight > 1 else { continue }
+            let x = screen.frame.maxX - rightInset - real.width
+            let y = screen.frame.maxY - menuBarHeight + (menuBarHeight - real.height) / 2
+            let rect = NSRect(x: x, y: y, width: real.width, height: real.height)
+            if rect.width > 0, rect.height > 0 {
+                regions.append(rect)
+            }
+        }
+        return regions
+    }
+
+    @MainActor private func refreshStatusItemHoverState() {
+        guard PanelHoverSettings.isEnabled else { return }
+        let point = NSEvent.mouseLocation
+        let regions = statusItemHoverRegions()
+        let panelFrames = (menuPanel?.isShown == true) ? [menuPanel.frame] : []
+        let presentation = PanelHoverPresentation(statusItemFrames: regions, panelFrames: panelFrames)
+
+        if menuPanel?.isShown == true {
+            guard popoverPresentedByHover else { return }
+            let hasBlockingOverlay = activeMenuTrackingDepth > 0
+                || RunLoop.current.currentMode == .eventTracking
+                || (NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible)
+                || menuPanel.attachedSheet != nil
+                || ((menuPanel.childWindows ?? []).contains { $0.isVisible })
+            if presentation.isWithinHoverArea(point) || hasBlockingOverlay {
+                cancelHoverTransition()
+            } else if hoverIntent.pending != .hide {
+                scheduleHoverTransition(.hide)
+            }
+        } else {
+            if presentation.containsStatusItem(point) {
+                if hoverIntent.pending != .show {
+                    scheduleHoverTransition(.show)
+                }
+            } else if hoverIntent.pending == .show {
+                cancelHoverTransition()
+            }
+        }
+    }
+
+    @MainActor private func scheduleHoverTransition(_ transition: PanelHoverIntent.Transition) {
+        hoverTransitionWorkItem?.cancel()
+        let token = hoverIntent.begin(transition)
+        let delay = transition == .show ? PanelHoverPresentation.showDelay : PanelHoverPresentation.hideDelay
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.performHoverTransition(token: token)
+            }
+        }
+        hoverTransitionWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    @MainActor private func cancelHoverTransition() {
+        hoverTransitionWorkItem?.cancel()
+        hoverTransitionWorkItem = nil
+        hoverIntent.cancel()
+    }
+
+    @MainActor private func performHoverTransition(token: Int) {
+        guard let transition = hoverIntent.consume(token) else { return }
+        hoverTransitionWorkItem = nil
+        guard PanelHoverSettings.isEnabled else { return }
+        let point = NSEvent.mouseLocation
+        let regions = statusItemHoverRegions()
+        let panelFrames = (menuPanel?.isShown == true) ? [menuPanel.frame] : []
+        let presentation = PanelHoverPresentation(statusItemFrames: regions, panelFrames: panelFrames)
+        switch transition {
+        case .show:
+            guard menuPanel?.isShown != true,
+                  presentation.containsStatusItem(point),
+                  let button = statusItem?.button else { return }
+            presentPopover(anchorButton: button, presentedByHover: true)
+        case .hide:
+            guard menuPanel?.isShown == true, popoverPresentedByHover else { return }
+            if presentation.isWithinHoverArea(point) { return }
+            dismissPopoverImmediately()
         }
     }
 
@@ -1115,6 +1288,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     private func handlePanelDidClose() {
+        cancelHoverTransition()
+        popoverPresentedByHover = false
         store.popoverVisible = false
         removePopoverSpaceDismissObservers()
         stopFollowingAnchorWindow()

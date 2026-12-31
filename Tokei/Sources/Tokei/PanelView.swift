@@ -74,6 +74,18 @@ private struct InactiveToolsAnchorKey: PreferenceKey {
     }
 }
 
+private struct SessionBadgeTooltipEntry {
+    let anchor: Anchor<CGRect>
+    let text: String
+}
+
+private struct SessionBadgeAnchorsKey: PreferenceKey {
+    static var defaultValue: [String: SessionBadgeTooltipEntry] = [:]
+    static func reduce(value: inout [String: SessionBadgeTooltipEntry], nextValue: () -> [String: SessionBadgeTooltipEntry]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 private struct UpdatePill: View {
     let visible: Bool
     @ObservedObject private var updater = Updater.shared
@@ -174,6 +186,7 @@ struct PanelView: View {
     @State private var modeBeforeSettings: PanelMode?
     @State private var updateDialogPresented = false
     @State private var inactiveToolsHovered = false
+    @State private var hoveredSessionBadgeID: String?
     @State private var claudeModelsOpen = false
     @State private var tierPresenter = CodexRatePresenter()
     @State private var codexModelsOpen = false
@@ -373,6 +386,7 @@ struct PanelView: View {
     @AppStorage(LiquidGlassPreset.translucencyDefaultsKey) private var panelGlassTranslucency = LiquidGlassAppearance.defaultCustomTranslucency
     @AppStorage(LiquidGlassPreset.accentTintDefaultsKey) private var panelGlassAccentTint = false
     @AppStorage(CurrencyDisplayMode.defaultsKey) private var currencyModeRaw = CurrencyDisplayMode.usdAndCny.rawValue
+    @AppStorage(TokenUnitStyle.defaultsKey) private var tokenUnitStyleRaw = TokenUnitStyle.localized.rawValue
     @AppStorage(PanelOpenPageMode.defaultsKey) private var panelOpenPageModeRaw = PanelOpenPageMode.lastVisited.rawValue
     @AppStorage(PanelLandingPage.fixedDefaultsKey) private var panelFixedOpenPageRaw = PanelLandingPage.cards.rawValue
     @AppStorage(PanelTextWeight.boldTextDefaultsKey) private var panelBoldTextEnabled = true
@@ -621,6 +635,10 @@ struct PanelView: View {
         .onChange(of: layout.page) { _ in
             guard scrollable else { return }
             customDates = false
+            hoveredSessionBadgeID = nil
+        }
+        .onChange(of: sel) { _ in
+            hoveredSessionBadgeID = nil
         }
         .onChange(of: layout.openGeneration) { _ in
             guard scrollable, PanelOpenPageMode.current == .fixed else { return }
@@ -639,7 +657,10 @@ struct PanelView: View {
             layout.requestRefit()
         }
         .onChange(of: store.popoverVisible) { visible in
-            if !visible { inactiveToolsHovered = false }
+            if !visible {
+                inactiveToolsHovered = false
+                hoveredSessionBadgeID = nil
+            }
         }
         .onChange(of: panelBackgroundStyleRaw) { _ in
             NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
@@ -663,6 +684,10 @@ struct PanelView: View {
         .onChange(of: panelFontSize) { _ in
             guard scrollable else { return }
             layout.requestRefit()
+        }
+        .onChange(of: tokenUnitStyleRaw) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+            store.objectWillChange.send()
         }
         .onChange(of: panelBoldAllTextEnabled) { _ in
             guard scrollable, mode == .settings else { return }
@@ -735,6 +760,57 @@ struct PanelView: View {
                     .padding(.leading, leadingOffset)
                     .transition(.opacity)
                     .allowsHitTesting(false)
+                }
+            }
+        }
+        .overlayPreferenceValue(SessionBadgeAnchorsKey.self) { entries in
+            GeometryReader { proxy in
+                if let badgeID = hoveredSessionBadgeID,
+                   let entry = entries[badgeID],
+                   !OffscreenRender.suppressTips,
+                   store.popoverVisible {
+                    let rect = proxy[entry.anchor]
+                    let maxBubbleWidth = min(280, max(180, proxy.size.width - 24))
+                    let leadingOffset = min(
+                        max(12, rect.minX),
+                        max(12, proxy.size.width - maxBubbleWidth - 12)
+                    )
+                    let showBelow = rect.minY < 56
+                    let bubble = Text(entry.text)
+                        .font(.system(size: Theme.fontSize(10.5)))
+                        .foregroundStyle(Theme.tPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(.regularMaterial)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(Theme.hairline, lineWidth: 0.75)
+                                )
+                                .shadow(color: Color.black.opacity(0.16), radius: 10, x: 0, y: 4)
+                        )
+                        .frame(maxWidth: maxBubbleWidth, alignment: .leading)
+                    if showBelow {
+                        VStack(spacing: 0) {
+                            bubble.padding(.top, max(12, rect.maxY + 6))
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(.leading, leadingOffset)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                    } else {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            bubble.padding(.bottom, max(12, proxy.size.height - rect.minY + 6))
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.leading, leadingOffset)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                    }
                 }
             }
         }
@@ -1040,23 +1116,23 @@ struct PanelView: View {
         let cpr = u.copilot.ranges.get(sel)
         let dvr = u.devin.ranges.get(sel), mmr = u.minimax.ranges.get(sel)
         return [
+            ToolCardItem(id: "codex", name: "Codex", visible: showCodex,
+                         active: xr.hasUsage || u.codex.reserveRanges?.get(sel).hasUsage == true ||
+                             u.codex.hasQuotaData,
+                         tint: Theme.codex, content: AnyView(codexBlock(u.codex, xr))),
             ToolCardItem(id: "claude", name: "Claude", visible: showClaude,
                          active: cr.hasUsage || u.claude.q5 != nil ||
                              u.claude.q7 != nil || u.claude.qf != nil,
                          tint: Theme.claude,
                          content: AnyView(claudeBlock(u.claude, cr))),
-            ToolCardItem(id: "codex", name: "Codex", visible: showCodex,
-                         active: xr.hasUsage || u.codex.reserveRanges?.get(sel).hasUsage == true ||
-                             u.codex.hasQuotaData,
-                         tint: Theme.codex, content: AnyView(codexBlock(u.codex, xr))),
-            ToolCardItem(id: "skydive", name: "Skydive",
-                         visible: showSkydive && (!u.codex.excludesSkydive || u.skydive.hasActivity),
-                         active: u.skydive.hasActivity, tint: Theme.skydive,
-                         content: AnyView(skydiveBlock(u.skydive, codex: u.codex))),
             ToolCardItem(id: "gemini", name: "Gemini", visible: showGemini,
                          active: geminiRange.hasUsage || u.antigravity.available || u.antigravity.status != nil,
                          tint: Theme.gemini,
                          content: AnyView(geminiBlock(geminiRange, profiles: u.gemini.profiles ?? [], quota: u.antigravity))),
+            ToolCardItem(id: "skydive", name: "Skydive",
+                         visible: showSkydive && (!u.codex.excludesSkydive || u.skydive.hasActivity),
+                         active: u.skydive.hasActivity, tint: Theme.skydive,
+                         content: AnyView(skydiveBlock(u.skydive, codex: u.codex))),
             ToolCardItem(id: "cursor", name: L("Grok Build 账号"), visible: showCursor,
                          active: cursorUsage.totalTokens > 0 || cursorUsage.requests > 0 ||
                              u.cursor.status == "protected_login" ||
@@ -2323,7 +2399,8 @@ struct PanelView: View {
     private func museBlock(_ stat: MuseStat) -> some View {
         let r = stat.get(sel)
         return VStack(alignment: .leading, spacing: 11) {
-            cardHead("Muse", tint: Theme.muse, sessions: r.count, toolID: "muse", canCopy: r.count > 0)
+            cardHead("Muse", tint: Theme.muse, sessions: r.count, toolID: "muse", canCopy: r.count > 0,
+                     sessionsHelp: L("%@ · %@ 条回复（该时段内已记录）", sel.label, r.count))
             if r.count > 0 {
                 CostHeadline(value: Fmt.human(r.tokens), caption: L("%@ 总量", sel.label), tint: Theme.muse)
                     .help(L("本机已记录 %@ 条回复，共 %@ Token", r.count, Fmt.grouped(r.tokens)))
@@ -3562,17 +3639,43 @@ struct PanelView: View {
         return denom > 0 ? Double(m.cr) / Double(denom) * 100 : 0
     }
 
+    private func sessionCountTooltip(sessions: Int, range: RangeKey?) -> String {
+        let period = (range ?? sel).label
+        if store.syncEnabled && store.showAllDevices {
+            return L("%@ · %@ 个会话（该时段内多设备有记录合计）", period, sessions)
+        }
+        return L("%@ · %@ 个会话（该时段内有记录）", period, sessions)
+    }
+
     func cardHead(_ title: String, tint: Color, sessions: Int = 0, toolID: String? = nil,
-                  range: RangeKey? = nil, canCopy: Bool = true) -> some View {
-        HStack(spacing: 7) {
+                  range: RangeKey? = nil, canCopy: Bool = true,
+                  sessionsHelp: String? = nil) -> some View {
+        let badgeID = toolID ?? title
+        return HStack(spacing: 7) {
             ToolCardMarker(toolID: toolID, tint: tint)
             Text(title).font(.system(size: Theme.fontSize(14), weight: .bold))
             if sessions > 0 {
+                let badgeHelp = sessionsHelp ?? sessionCountTooltip(sessions: sessions, range: range)
+                let isHovered = hoveredSessionBadgeID == badgeID
                 Text("\(sessions)")
                     .font(.system(size: Theme.fontSize(10), weight: .bold, design: .rounded))
                     .foregroundStyle(tint)
                     .padding(.horizontal, 5).padding(.vertical, 1.5)
-                    .background(Capsule().fill(tint.opacity(0.12)))
+                    .background(Capsule().fill(tint.opacity(isHovered ? 0.22 : 0.12)))
+                    .contentShape(Capsule())
+                    .anchorPreference(key: SessionBadgeAnchorsKey.self, value: .bounds) { anchor in
+                        [badgeID: SessionBadgeTooltipEntry(anchor: anchor, text: badgeHelp)]
+                    }
+                    .onHover { hovering in
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            if hovering {
+                                hoveredSessionBadgeID = badgeID
+                            } else if hoveredSessionBadgeID == badgeID {
+                                hoveredSessionBadgeID = nil
+                            }
+                        }
+                    }
+                    .accessibilityLabel(Text(badgeHelp))
             }
             Spacer()
             if canCopy, let toolID {
@@ -4293,6 +4396,21 @@ struct PanelView: View {
     @AppStorage(MenuBarTokenPeriod.defaultsKey) private var menuBarTokenPeriod = MenuBarTokenPeriod.today.rawValue
     @AppStorage(MenuBarTextColorMode.defaultsKey) private var menuBarTextColorMode = MenuBarTextColorMode.styleDefault.rawValue
     @AppStorage(MenuBarTextColorMode.customHexDefaultsKey) private var menuBarTextCustomHex = MenuBarTextColorMode.defaultCustomHex
+    @AppStorage(MenuBarTextTypography.fontSizeDefaultsKey) private var menuBarTextFontSize = MenuBarTextTypography.defaultFontSize
+    @AppStorage(MenuBarTextWeight.defaultsKey) private var menuBarTextWeightRaw = MenuBarTextWeight.defaultWeight.rawValue
+    @AppStorage(MenuBarAutoGradient.maxTokensMDefaultsKey) private var menuBarAutoMaxTokensM = MenuBarAutoGradient.defaultMaxTokensM
+    @AppStorage(MenuBarAutoGradient.stopHexesDefaultsKey) private var menuBarAutoStopHexesRaw = ""
+    @AppStorage(MenuBarTokenThresholdRule.defaultsKey) private var menuBarThresholdRulesRaw = ""
+    @AppStorage(PanelHoverSettings.defaultsKey) private var showsPanelOnHover = false
+    @State private var menuBarAutoMaxInput = ""
+    @State private var profileSaveDraftOpen = false
+    @State private var profileSaveDraftName = ""
+    @State private var profileRenamingID: String?
+    @State private var profileRenameDraft = ""
+    @State private var pendingImportProfileName = ""
+    @State private var pendingImportSettings: [String: TokeiSettingsValue]?
+    @State private var profileFeedbackMessage: String?
+    @State private var profileFeedbackIsError = false
     @AppStorage("menuBarTokenClaude") private var menuBarTokenClaude = true
     @AppStorage("menuBarTokenCodex") private var menuBarTokenCodex = true
     @AppStorage("menuBarTokenAntigravity") private var menuBarTokenAntigravity = false
@@ -4319,6 +4437,7 @@ struct PanelView: View {
             case .system:
                 VStack(alignment: .leading, spacing: panelBlockSpacing) {
                     settingsSystemSection
+                    settingsProfilesSection
                     settingsPrivacySection
                     settingsReminderSection
                     settingsAntigravityNotificationSection
@@ -4489,285 +4608,408 @@ struct PanelView: View {
     }
 
     var settingsAppearanceSection: some View {
-        settingsSection("textformat.size", L("界面")) {
-            settingsStackedValue(L("外观")) {
-                Picker(L("外观"), selection: Binding(
-                    get: { selectedAppearance.rawValue },
-                    set: { value in
-                        panelAppearanceRaw = value
-                        NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
-                    }
-                )) {
-                    ForEach(TokeiAppearance.allCases) { appearance in
-                        Text(appearance.label).tag(appearance.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            Text(L("仅影响 Tokei 窗口；菜单栏图标仍跟随系统外观。"))
-                .font(.system(size: Theme.fontSize(10.5)))
-                .foregroundStyle(Theme.tTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-                .padding(.top, -2)
-            settingsStackedValue(L("面板风格")) {
-                Picker(L("面板风格"), selection: Binding(
-                    get: { selectedBackgroundStyle.rawValue },
-                    set: { value in
-                        panelBackgroundStyleRaw = value
-                    }
-                )) {
-                    ForEach(PanelBackgroundStyle.availableStyles) { style in
-                        Text(style.label).tag(style.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            if selectedBackgroundStyle == .liquidGlass && PanelBackgroundStyle.isLiquidGlassAvailable {
-                settingsStackedValue(L("面板布局")) {
-                    Picker(L("面板布局"), selection: $panelGlassLayoutRaw) {
-                        ForEach(LiquidGlassLayout.allCases) { glassLayout in
-                            Text(glassLayout.label).tag(glassLayout.rawValue)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
-                    .frame(width: settingsMenuPickerWidth)
-                }
-                Text(L("在传统整体面板与悬浮分块玻璃卡片之间切换。"))
-                    .font(.system(size: Theme.fontSize(10.5)))
-                    .foregroundStyle(Theme.tTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 10)
-                    .padding(.top, -2)
-                settingsStackedValue(L("液态玻璃预设")) {
-                    Picker(L("液态玻璃预设"), selection: Binding(
-                        get: { selectedGlassPreset.rawValue },
+        VStack(alignment: .leading, spacing: panelBlockSpacing) {
+            settingsSection("paintbrush.fill", L("外观与风格")) {
+                settingsControlRow(
+                    L("外观"),
+                    subtitle: L("仅影响 Tokei 窗口；菜单栏图标仍跟随系统外观。")
+                ) {
+                    Picker(L("外观"), selection: Binding(
+                        get: { selectedAppearance.rawValue },
                         set: { value in
-                            panelGlassPresetRaw = value
-                            if let preset = LiquidGlassPreset(rawValue: value),
-                               let presetValue = preset.translucencyValue {
-                                panelGlassTranslucency = presetValue
-                            }
+                            panelAppearanceRaw = value
+                            NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
                         }
                     )) {
-                        ForEach(LiquidGlassPreset.allCases) { preset in
-                            Text(preset.label).tag(preset.rawValue)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
-                    .frame(width: settingsMenuPickerWidth)
-                }
-                settingsStackedValue(L("通透度")) {
-                    HStack(spacing: 8) {
-                        Slider(
-                            value: Binding(
-                                get: { resolvedGlassTranslucency },
-                                set: { next in
-                                    let clamped = LiquidGlassAppearance.clampedTranslucency(next)
-                                    panelGlassTranslucency = clamped
-                                    panelGlassPresetRaw = LiquidGlassPreset.custom.rawValue
-                                }
-                            ),
-                            in: LiquidGlassAppearance.translucencyRange,
-                            step: 1
-                        )
-                        .controlSize(.small)
-                        Text("\(Int(resolvedGlassTranslucency))%")
-                            .font(.system(size: Theme.fontSize(11), design: .monospaced))
-                            .panelTitleWeight()
-                            .foregroundStyle(Theme.tSecondary)
-                            .frame(width: 34, alignment: .trailing)
-                    }
-                    .frame(width: settingsMenuPickerWidth)
-                }
-                settingsToggleRow(L("强调色微染"), isOn: $panelGlassAccentTint)
-                    .disabled(reduceTransparency)
-            }
-            settingsStackedValue(L("语言")) {
-                Picker(L("语言"), selection: Binding(
-                    get: { AppLanguage.selected.rawValue },
-                    set: { value in
-                        appLanguage = value
-                        NotificationCenter.default.post(name: L10n.languageDidChange, object: nil)
-                    }
-                )) {
-                    ForEach(AppLanguage.allCases) { language in
-                        Text(language.optionName).tag(language.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            settingsStackedValue(L("货币显示")) {
-                Picker(L("货币显示"), selection: $currencyModeRaw) {
-                    ForEach(CurrencyDisplayMode.allCases) { mode in
-                        Text(mode.label).tag(mode.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            HStack(spacing: 6) {
-                let rateText = String(format: "%.4f", exchangeRate.usdToCny)
-                Text(exchangeRate.updatedDay.isEmpty
-                     ? L("默认汇率 1 USD ≈ %@ CNY", rateText)
-                     : L("当日汇率 1 USD ≈ %@ CNY（%@）", rateText, exchangeRate.updatedDay))
-                    .font(.system(size: Theme.fontSize(10), design: .monospaced))
-                    .foregroundStyle(Theme.tTertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 4)
-                Button {
-                    exchangeRate.refreshIfNeeded(force: true)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: Theme.fontSize(9), weight: .semibold))
-                        .foregroundStyle(Theme.tSecondary)
-                        .rotationEffect(.degrees(exchangeRate.isRefreshing ? 360 : 0))
-                }
-                .buttonStyle(.plain)
-                .disabled(exchangeRate.isRefreshing)
-                .tip(L("刷新汇率"))
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, -2)
-            settingsStackedValue(L("字体大小")) {
-                Picker(L("字体大小"), selection: $panelFontSize) {
-                    ForEach(PanelFontSize.allCases) { size in
-                        Text(size.label).tag(size.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            settingsStackedValue(L("高亮文字颜色")) {
-                Picker(L("高亮文字颜色"), selection: $panelAccentTextColorMode) {
-                    ForEach(PanelAccentTextColorMode.allCases) { mode in
-                        Text(mode.label).tag(mode.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            if panelAccentTextColorMode == PanelAccentTextColorMode.custom.rawValue {
-                HStack(spacing: 8) {
-                    Text(L("自定义颜色"))
-                        .font(.system(size: Theme.fontSize(10)))
-                        .foregroundStyle(Theme.tSecondary)
-                    Spacer(minLength: 4)
-                    Text(panelAccentTextCustomHex.uppercased())
-                        .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
-                        .foregroundStyle(Theme.tTertiary)
-                    ColorPicker(
-                        "",
-                        selection: Binding(
-                            get: {
-                                Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: panelAccentTextCustomHex) ?? .white)
-                            },
-                            set: { next in
-                                panelAccentTextCustomHex = MenuBarTextColorMode.hexString(from: NSColor(next))
-                            }
-                        ),
-                        supportsOpacity: false
-                    )
-                    .labelsHidden()
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.04))
-                )
-                .onAppear {
-                    guard scrollable else { return }
-                    TokeiMenuPanel.configureColorPanel()
-                }
-            }
-            Text(L("作用于大数字、费用和彩色指标；图标与图表保持原配色。"))
-                .font(.system(size: Theme.fontSize(10.5)))
-                .foregroundStyle(Theme.tTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-                .padding(.top, -2)
-            settingsToggleRow(L("文字加粗"), isOn: $panelBoldTextEnabled)
-            settingsToggleRow(L("全局加粗"), isOn: $panelBoldAllTextEnabled)
-            if panelBoldAllTextEnabled {
-                settingsStackedValue(L("字重强度")) {
-                    Picker(L("字重强度"), selection: $panelAllTextWeightRaw) {
-                        ForEach(PanelTextWeight.allCases) { weight in
-                            Text(weight.label).tag(weight.rawValue)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
-                    .frame(width: settingsMenuPickerWidth)
-                }
-            }
-            settingsStackedValue(L("展开默认页")) {
-                Picker(L("展开默认页"), selection: $panelOpenPageModeRaw) {
-                    ForEach(PanelOpenPageMode.allCases) { openMode in
-                        Text(openMode.label).tag(openMode.rawValue)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            if panelOpenPageModeRaw == PanelOpenPageMode.fixed.rawValue {
-                settingsStackedValue(L("固定页面")) {
-                    Picker(L("固定页面"), selection: $panelFixedOpenPageRaw) {
-                        ForEach(PanelLandingPage.allCases) { page in
-                            Text(page.label).tag(page.rawValue)
+                        ForEach(TokeiAppearance.allCases) { appearance in
+                            Text(appearance.label).tag(appearance.rawValue)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .controlSize(.small)
-                    .frame(width: settingsMenuPickerWidth)
+                    .fixedSize()
+                }
+
+                settingsControlRow(L("面板风格")) {
+                    Picker(L("面板风格"), selection: Binding(
+                        get: { selectedBackgroundStyle.rawValue },
+                        set: { value in
+                            panelBackgroundStyleRaw = value
+                        }
+                    )) {
+                        ForEach(PanelBackgroundStyle.availableStyles) { style in
+                            Text(style.label).tag(style.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                if selectedBackgroundStyle == .liquidGlass && PanelBackgroundStyle.isLiquidGlassAvailable {
+                    settingsControlRow(
+                        L("面板布局"),
+                        subtitle: L("在传统整体面板与悬浮分块玻璃卡片之间切换。")
+                    ) {
+                        Picker(L("面板布局"), selection: $panelGlassLayoutRaw) {
+                            ForEach(LiquidGlassLayout.allCases) { glassLayout in
+                                Text(glassLayout.label).tag(glassLayout.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
+
+                    settingsControlRow(L("液态玻璃预设")) {
+                        Picker(L("液态玻璃预设"), selection: Binding(
+                            get: { selectedGlassPreset.rawValue },
+                            set: { value in
+                                panelGlassPresetRaw = value
+                                if let preset = LiquidGlassPreset(rawValue: value),
+                                   let presetValue = preset.translucencyValue {
+                                    panelGlassTranslucency = presetValue
+                                }
+                            }
+                        )) {
+                            ForEach(LiquidGlassPreset.allCases) { preset in
+                                Text(preset.label).tag(preset.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
+
+                    settingsControlRow(L("通透度")) {
+                        HStack(spacing: 8) {
+                            Slider(
+                                value: Binding(
+                                    get: { resolvedGlassTranslucency },
+                                    set: { next in
+                                        let clamped = LiquidGlassAppearance.clampedTranslucency(next)
+                                        panelGlassTranslucency = clamped
+                                        panelGlassPresetRaw = LiquidGlassPreset.custom.rawValue
+                                    }
+                                ),
+                                in: LiquidGlassAppearance.translucencyRange,
+                                step: 1
+                            )
+                            .controlSize(.small)
+                            .frame(width: 150)
+                            Text("\(Int(resolvedGlassTranslucency))%")
+                                .font(.system(size: Theme.fontSize(10.5), design: .monospaced))
+                                .panelTitleWeight()
+                                .foregroundStyle(Theme.tSecondary)
+                                .frame(width: 34, alignment: .trailing)
+                        }
+                    }
+
+                    settingsToggleRow(L("强调色微染"), isOn: $panelGlassAccentTint)
+                        .disabled(reduceTransparency)
+                }
+            }
+
+            settingsSection("textformat.size", L("文字与排版")) {
+                settingsControlRow(L("字体大小")) {
+                    Picker(L("字体大小"), selection: $panelFontSize) {
+                        ForEach(PanelFontSize.allCases) { size in
+                            Text(size.label).tag(size.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                settingsControlRow(
+                    L("高亮文字颜色"),
+                    subtitle: L("作用于大数字、费用和彩色指标；图标与图表保持原配色。")
+                ) {
+                    Picker(L("高亮文字颜色"), selection: $panelAccentTextColorMode) {
+                        ForEach(PanelAccentTextColorMode.allCases) { mode in
+                            Text(mode.label).tag(mode.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                if panelAccentTextColorMode == PanelAccentTextColorMode.custom.rawValue {
+                    settingsControlRow(L("自定义颜色")) {
+                        HStack(spacing: 8) {
+                            Text(panelAccentTextCustomHex.uppercased())
+                                .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                                .foregroundStyle(Theme.tTertiary)
+                            ColorPicker(
+                                "",
+                                selection: Binding(
+                                    get: {
+                                        Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: panelAccentTextCustomHex) ?? .white)
+                                    },
+                                    set: { next in
+                                        panelAccentTextCustomHex = MenuBarTextColorMode.hexString(from: NSColor(next))
+                                    }
+                                ),
+                                supportsOpacity: false
+                            )
+                            .labelsHidden()
+                        }
+                    }
+                    .onAppear {
+                        guard scrollable else { return }
+                        TokeiMenuPanel.configureColorPanel()
+                    }
+                }
+
+                settingsToggleRow(L("文字加粗"), isOn: $panelBoldTextEnabled)
+                settingsToggleRow(L("全局加粗"), isOn: $panelBoldAllTextEnabled)
+                if panelBoldAllTextEnabled {
+                    settingsControlRow(L("字重强度")) {
+                        Picker(L("字重强度"), selection: $panelAllTextWeightRaw) {
+                            ForEach(PanelTextWeight.allCases) { weight in
+                                Text(weight.label).tag(weight.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
+                }
+            }
+
+            settingsSection("globe", L("语言与货币")) {
+                settingsControlRow(L("语言")) {
+                    Picker(L("语言"), selection: Binding(
+                        get: { AppLanguage.selected.rawValue },
+                        set: { value in
+                            appLanguage = value
+                            NotificationCenter.default.post(name: L10n.languageDidChange, object: nil)
+                        }
+                    )) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(language.optionName).tag(language.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                settingsControlRow(L("货币显示")) {
+                    Picker(L("货币显示"), selection: $currencyModeRaw) {
+                        ForEach(CurrencyDisplayMode.allCases) { mode in
+                            Text(mode.label).tag(mode.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                settingsControlRow(
+                    L("Token 单位"),
+                    subtitle: L("统一菜单栏、卡片与渐变刻度的 Token 单位；选 K / M / B 可避免过亿切换单位。")
+                ) {
+                    Picker(L("Token 单位"), selection: $tokenUnitStyleRaw) {
+                        ForEach(TokenUnitStyle.allCases) { style in
+                            Text(style.label).tag(style.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                HStack(spacing: 6) {
+                    let rateText = String(format: "%.4f", exchangeRate.usdToCny)
+                    Text(exchangeRate.updatedDay.isEmpty
+                         ? L("默认汇率 1 USD ≈ %@ CNY", rateText)
+                         : L("当日汇率 1 USD ≈ %@ CNY（%@）", rateText, exchangeRate.updatedDay))
+                        .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                        .foregroundStyle(Theme.tTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    Button {
+                        exchangeRate.refreshIfNeeded(force: true)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: Theme.fontSize(9), weight: .semibold))
+                            .foregroundStyle(Theme.tSecondary)
+                            .rotationEffect(.degrees(exchangeRate.isRefreshing ? 360 : 0))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(exchangeRate.isRefreshing)
+                    .tip(L("刷新汇率"))
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 1)
+            }
+
+            settingsSection("macwindow", L("面板行为")) {
+                settingsControlRow(L("展开默认页")) {
+                    Picker(L("展开默认页"), selection: $panelOpenPageModeRaw) {
+                        ForEach(PanelOpenPageMode.allCases) { openMode in
+                            Text(openMode.label).tag(openMode.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+                if panelOpenPageModeRaw == PanelOpenPageMode.fixed.rawValue {
+                    settingsControlRow(L("固定页面")) {
+                        Picker(L("固定页面"), selection: $panelFixedOpenPageRaw) {
+                            ForEach(PanelLandingPage.allCases) { page in
+                                Text(page.label).tag(page.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
                 }
             }
         }
     }
 
     var settingsMenuBarSection: some View {
-        settingsSection("menubar.rectangle", L("菜单栏")) {
-            settingsStackedValue(L("显示内容")) {
-                settingsFittingPicker(L("显示内容"), selection: $menuBarContent) {
-                    ForEach(MenuBarContent.allCases) { content in
-                        Text(content.label).tag(content.rawValue)
-                    }
-                }
-            }
-            if menuBarContent == MenuBarContent.tokens.rawValue {
-                settingsStackedValue(L("用量范围")) {
-                    settingsFittingPicker(L("用量范围"), selection: $menuBarTokenPeriod) {
-                        ForEach(MenuBarTokenPeriod.allCases) { period in
-                            Text(period.label).tag(period.rawValue)
+        VStack(alignment: .leading, spacing: panelBlockSpacing) {
+            settingsSection("menubar.rectangle", L("显示内容与来源")) {
+                settingsControlRow(L("显示内容")) {
+                    Picker(L("显示内容"), selection: $menuBarContent) {
+                        ForEach(MenuBarContent.allCases) { content in
+                            Text(content.label).tag(content.rawValue)
                         }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                if menuBarContent == MenuBarContent.tokens.rawValue {
+                    settingsControlRow(L("用量范围")) {
+                        Picker(L("用量范围"), selection: $menuBarTokenPeriod) {
+                            ForEach(MenuBarTokenPeriod.allCases) { period in
+                                Text(period.label).tag(period.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
+                }
+
+                settingsControlRow(L("信息")) {
+                    Picker(L("菜单栏信息量"), selection: $menuBarDensity) {
+                        ForEach(MenuBarDensity.allCases) { density in
+                            Text(density.label(for: MenuBarContent(rawValue: menuBarContent) ?? .quota)).tag(density.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                if menuBarContent == MenuBarContent.tokens.rawValue {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L("用量来源"))
+                            .font(.system(size: Theme.fontSize(10.5), weight: .semibold))
+                            .foregroundStyle(Theme.tSecondary)
+                            .padding(.horizontal, 2)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 7),
+                                            GridItem(.flexible(), spacing: 7)], spacing: 7) {
+                            ForEach(MenuBarTokenSource.allCases) { source in
+                                settingsRow(source.label, tint: source.themeColor,
+                                            isOn: menuBarTokenBinding(source))
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                    Text(L("双用量按顺序显示前两项，单用量显示用量最大的工具。鼠标悬停可看工具、范围和精确 Token 数；全部关闭时只留图标。"))
+                        .font(.system(size: Theme.fontSize(9), weight: .medium))
+                        .foregroundStyle(Theme.tSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(L("今日沿用卡片的统计范围。本周期按实际额度重置时间统计：Claude、Codex 为周周期，Grok 为周/月周期。没有匹配的周期记录时显示「—」。"))
+                        .font(.system(size: Theme.fontSize(8.5)))
+                        .foregroundStyle(Theme.tTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if menuBarTokenAntigravity {
+                        Text(L("今日用量包含 Gemini CLI。本周期只统计 Antigravity 周额度池，按所选设备范围显示。"))
+                            .font(.system(size: Theme.fontSize(8.5)))
+                            .foregroundStyle(Theme.tTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    let sources = MenuBarQuotaSource.settingsSources(in: store.usage)
+                    let antigravityStart = sources.firstIndex(where: { $0.antigravityWindowID != nil }) ?? sources.endIndex
+                    let primarySources = Array(sources[..<antigravityStart])
+                    let antigravitySources = sources.filter { $0.antigravityWindowID != nil }
+                    let trailingSources = Array(sources[antigravityStart...].filter { $0.antigravityWindowID == nil })
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L("额度来源"))
+                            .font(.system(size: Theme.fontSize(10.5), weight: .semibold))
+                            .foregroundStyle(Theme.tSecondary)
+                            .padding(.horizontal, 2)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 7),
+                                            GridItem(.flexible(), spacing: 7)], spacing: 7) {
+                            ForEach(primarySources) { source in
+                                settingsRow(source.label, tint: source.themeColor,
+                                            isOn: menuBarQuotaBinding(source))
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Antigravity")
+                                .font(.system(size: Theme.fontSize(10), weight: .semibold))
+                                .foregroundStyle(Theme.tSecondary)
+                                .accessibilityAddTraits(.isHeader)
+                            ForEach(antigravitySources) { source in
+                                settingsRow(source.settingsLabel, tint: source.themeColor,
+                                            isOn: menuBarQuotaBinding(source), accessibilityLabel: source.label)
+                            }
+                        }
+                        if !trailingSources.isEmpty {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 7),
+                                                GridItem(.flexible(), spacing: 7)], spacing: 7) {
+                                ForEach(trailingSources) { source in
+                                    settingsRow(source.label, tint: source.themeColor,
+                                                isOn: menuBarQuotaBinding(source))
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+
+                    Text(menuBarQuotaHint)
+                        .font(.system(size: Theme.fontSize(9), weight: .medium))
+                        .foregroundStyle(Theme.tSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(L("只影响状态栏剩余额度，与「显示卡片」无关。每项都是一个具体窗口：5h 是滚动的 5 小时窗口，周是本周配额。双额度按上面的顺序取前两项，单额度只显示剩得最少的那项。「符号」「圆点」两种样式会用沙漏标 5h、横块标周；其余样式只有数字，鼠标放到状态栏上能看到窗口全名。勾了但你的账号没有这个窗口，状态栏会跳过它；读数过期时照常显示上次的数字（变淡），窗口已重置、还没读到新数时显示「—」。"))
+                        .font(.system(size: Theme.fontSize(8.5)))
+                        .foregroundStyle(Theme.tTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            settingsStackedValue(L("样式")) {
+
+            settingsSection("sparkles", L("样式")) {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
                                     GridItem(.flexible(), spacing: 10),
                                     GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -4779,117 +5021,126 @@ struct PanelView: View {
                 .accessibilityLabel(L("菜单栏样式"))
             }
 
-            settingsStackedValue(L("文字颜色")) {
-                Picker(L("文字颜色"), selection: $menuBarTextColorMode) {
-                    ForEach(MenuBarTextColorMode.allCases) { mode in
-                        Text(mode.label).tag(mode.rawValue)
+            settingsSection("textformat", L("文字样式与配色")) {
+                settingsControlRow(L("文字大小")) {
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: $menuBarTextFontSize,
+                            in: MenuBarTextTypography.minFontSize...MenuBarTextTypography.maxFontSize,
+                            step: 0.5
+                        )
+                        .controlSize(.small)
+                        .frame(width: 150)
+                        Text(String(format: "%.1f pt", MenuBarTextTypography.clampedFontSize(menuBarTextFontSize)))
+                            .font(.system(size: Theme.fontSize(10), weight: .medium, design: .monospaced))
+                            .foregroundStyle(Theme.tSecondary)
+                            .frame(width: 44, alignment: .trailing)
+                        if abs(menuBarTextFontSize - MenuBarTextTypography.defaultFontSize) > 0.01 {
+                            Button(L("重置")) {
+                                menuBarTextFontSize = MenuBarTextTypography.defaultFontSize
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: Theme.fontSize(9.5), weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                        }
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: settingsMenuPickerWidth)
-            }
-            if menuBarTextColorMode == MenuBarTextColorMode.custom.rawValue {
-                HStack(spacing: 8) {
-                    Text(L("自定义颜色"))
-                        .font(.system(size: Theme.fontSize(10)))
-                        .foregroundStyle(Theme.tSecondary)
-                    Spacer(minLength: 4)
-                    Text(menuBarTextCustomHex.uppercased())
-                        .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
-                        .foregroundStyle(Theme.tTertiary)
-                    ColorPicker(
-                        "",
-                        selection: Binding(
-                            get: {
-                                Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: menuBarTextCustomHex) ?? .white)
-                            },
-                            set: { next in
-                                menuBarTextCustomHex = MenuBarTextColorMode.hexString(from: NSColor(next))
-                            }
-                        ),
-                        supportsOpacity: false
-                    )
+
+                settingsControlRow(L("文字粗细")) {
+                    Picker(L("文字粗细"), selection: $menuBarTextWeightRaw) {
+                        ForEach(MenuBarTextWeight.allCases) { weight in
+                            Text(weight.label).tag(weight.rawValue)
+                        }
+                    }
                     .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .fixedSize()
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.04))
-                )
-                .onAppear {
-                    guard scrollable else { return }
-                    TokeiMenuPanel.configureColorPanel()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L("文字颜色"))
+                        .font(.system(size: Theme.fontSize(10.5), weight: .semibold))
+                        .foregroundStyle(Theme.tSecondary)
+                        .padding(.horizontal, 2)
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(), spacing: 6),
+                            GridItem(.flexible(), spacing: 6),
+                            GridItem(.flexible(), spacing: 6),
+                            GridItem(.flexible(), spacing: 6),
+                        ],
+                        spacing: 6
+                    ) {
+                        ForEach(MenuBarTextColorMode.allCases) { mode in
+                            let selected = menuBarTextColorMode == mode.rawValue
+                            Button {
+                                menuBarTextColorMode = mode.rawValue
+                            } label: {
+                                Text(mode.label)
+                                    .font(.system(size: Theme.fontSize(10.5), weight: selected ? .semibold : .medium))
+                                    .foregroundStyle(selected ? Theme.tPrimary : Theme.tSecondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.9)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+
+                if menuBarTextColorMode == MenuBarTextColorMode.custom.rawValue {
+                    settingsControlRow(L("自定义颜色")) {
+                        HStack(spacing: 8) {
+                            Text(menuBarTextCustomHex.uppercased())
+                                .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                                .foregroundStyle(Theme.tTertiary)
+                            ColorPicker(
+                                "",
+                                selection: Binding(
+                                    get: {
+                                        Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: menuBarTextCustomHex) ?? .white)
+                                    },
+                                    set: { next in
+                                        menuBarTextCustomHex = MenuBarTextColorMode.hexString(from: NSColor(next))
+                                    }
+                                ),
+                                supportsOpacity: false
+                            )
+                            .labelsHidden()
+                        }
+                    }
+                    .onAppear {
+                        guard scrollable else { return }
+                        TokeiMenuPanel.configureColorPanel()
+                    }
+                }
+                if menuBarTextColorMode == MenuBarTextColorMode.autoGradient.rawValue {
+                    menuBarAutoGradientEditor
+                }
+                if menuBarTextColorMode == MenuBarTextColorMode.thresholds.rawValue {
+                    menuBarThresholdRulesEditor
                 }
             }
 
-            settingsStackedValue(L("信息")) {
-                settingsFittingPicker(L("菜单栏信息量"), selection: $menuBarDensity) {
-                    ForEach(MenuBarDensity.allCases) { density in
-                        Text(density.label(for: MenuBarContent(rawValue: menuBarContent) ?? .quota)).tag(density.rawValue)
-                    }
+            settingsSection("cursorarrow.motionlines", L("交互方式")) {
+                settingsControlRow(
+                    L("悬停显示状态面板"),
+                    subtitle: L("鼠标在菜单栏图标上停留约 0.3 秒即打开状态面板；移入面板不会收起，离开图标与面板后短暂延迟再收起。点击仍为切换。")
+                ) {
+                    Toggle("", isOn: $showsPanelOnHover)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
                 }
-            }
-
-            if menuBarContent == MenuBarContent.tokens.rawValue {
-                settingsStackedValue(L("用量来源")) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 7),
-                                        GridItem(.flexible(), spacing: 7)], spacing: 7) {
-                        ForEach(MenuBarTokenSource.allCases) { source in
-                            settingsRow(source.label, tint: source.themeColor,
-                                        isOn: menuBarTokenBinding(source))
-                        }
-                    }
-                }
-                Text(L("双用量按顺序显示前两项，单用量显示用量最大的工具。鼠标悬停可看工具、范围和精确 Token 数；全部关闭时只留图标。"))
-                    .font(.system(size: Theme.fontSize(9), weight: .medium))
-                    .foregroundStyle(Theme.tSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(L("今日沿用卡片的统计范围。本周期按实际额度重置时间统计：Claude、Codex 为周周期，Grok 为周/月周期。没有匹配的周期记录时显示「—」。"))
-                    .font(.system(size: Theme.fontSize(8.5)))
-                    .foregroundStyle(Theme.tTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if menuBarTokenAntigravity {
-                    Text(L("今日用量包含 Gemini CLI。本周期只统计 Antigravity 周额度池，按所选设备范围显示。"))
-                        .font(.system(size: Theme.fontSize(8.5)))
-                        .foregroundStyle(Theme.tTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                let sources = MenuBarQuotaSource.settingsSources(in: store.usage)
-                settingsStackedValue(L("额度来源")) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 7),
-                                            GridItem(.flexible(), spacing: 7)], spacing: 7) {
-                            ForEach(sources.filter { $0.antigravityWindowID == nil }) { source in
-                                settingsRow(source.label, tint: source.themeColor,
-                                            isOn: menuBarQuotaBinding(source))
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Antigravity")
-                                .font(.system(size: Theme.fontSize(10), weight: .semibold))
-                                .foregroundStyle(Theme.tSecondary)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(sources.filter { $0.antigravityWindowID != nil }) { source in
-                                settingsRow(source.settingsLabel, tint: source.themeColor,
-                                            isOn: menuBarQuotaBinding(source), accessibilityLabel: source.label)
-                            }
-                        }
-                    }
-                }
-
-                Text(menuBarQuotaHint)
-                    .font(.system(size: Theme.fontSize(9), weight: .medium))
-                    .foregroundStyle(Theme.tSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(L("只影响状态栏剩余额度，与「显示卡片」无关。每项都是一个具体窗口：5h 是滚动的 5 小时窗口，周是本周配额。双额度按上面的顺序取前两项，单额度只显示剩得最少的那项。「符号」「圆点」两种样式会用沙漏标 5h、横块标周；其余样式只有数字，鼠标放到状态栏上能看到窗口全名。勾了但你的账号没有这个窗口，状态栏会跳过它；读数过期时照常显示上次的数字（变淡），窗口已重置、还没读到新数时显示「—」。"))
-                    .font(.system(size: Theme.fontSize(8.5)))
-                    .foregroundStyle(Theme.tTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onChange(of: menuBarStyle) { _ in
@@ -4917,6 +5168,313 @@ struct PanelView: View {
         }
         .onChange(of: menuBarTextCustomHex) { _ in
             (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        }
+        .onChange(of: menuBarTextFontSize) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        }
+        .onChange(of: menuBarTextWeightRaw) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        }
+        .onChange(of: menuBarAutoMaxTokensM) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        }
+        .onChange(of: menuBarAutoStopHexesRaw) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        }
+        .onChange(of: menuBarThresholdRulesRaw) { _ in
+            (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        }
+        .onChange(of: showsPanelOnHover) { _ in
+            NotificationCenter.default.post(name: PanelHoverSettings.didChangeNotification, object: nil)
+        }
+    }
+
+    private var menuBarThresholdRules: [MenuBarTokenThresholdRule] {
+        MenuBarTokenThresholdRule.decode(from: menuBarThresholdRulesRaw)
+    }
+
+    private func saveMenuBarThresholdRules(_ rules: [MenuBarTokenThresholdRule]) {
+        menuBarThresholdRulesRaw = MenuBarTokenThresholdRule.encode(rules)
+    }
+
+    private var menuBarAutoGradientEditor: some View {
+        let ceiling = MenuBarAutoGradient.clampedMaxTokensM(menuBarAutoMaxTokensM)
+        let unitStyle = TokenUnitStyle(rawValue: tokenUnitStyleRaw) ?? .localized
+        let stopHexes = MenuBarAutoGradient.decodeStopHexes(from: menuBarAutoStopHexesRaw)
+        let isCustomStops = stopHexes != MenuBarAutoGradient.defaultStopHexes
+        let formattedInputValue: String = {
+            abs(ceiling.rounded() - ceiling) < 0.05
+                ? String(format: "%.0f", ceiling.rounded())
+                : String(format: "%.1f", ceiling)
+        }()
+        let formattedCeiling = MenuBarAutoGradient.formattedMillions(ceiling, unitStyle: unitStyle)
+        let showsEquivalentBadge = formattedCeiling != "\(formattedInputValue)M"
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            gradient: Gradient(stops: MenuBarAutoGradient.swiftUIGradientStops(stopHexes: stopHexes)),
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 10)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.6)
+                    )
+                HStack {
+                    Text("0")
+                    Spacer()
+                    Text(MenuBarAutoGradient.formattedMillions(ceiling * 0.25, unitStyle: unitStyle))
+                    Spacer()
+                    Text(MenuBarAutoGradient.formattedMillions(ceiling * 0.5, unitStyle: unitStyle))
+                    Spacer()
+                    Text(MenuBarAutoGradient.formattedMillions(ceiling * 0.75, unitStyle: unitStyle))
+                    Spacer()
+                    Text("≥\(formattedCeiling)")
+                }
+                .font(.system(size: Theme.fontSize(8.5), design: .monospaced))
+                .foregroundStyle(Theme.tTertiary)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(L("渐变色阶"))
+                        .font(.system(size: Theme.fontSize(10)))
+                        .foregroundStyle(Theme.tSecondary)
+                    Spacer(minLength: 4)
+                    Button(L("恢复初始")) {
+                        menuBarAutoStopHexesRaw = ""
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: Theme.fontSize(9.5), weight: .medium))
+                    .foregroundStyle(isCustomStops ? Color.accentColor : Theme.tTertiary)
+                    .disabled(!isCustomStops)
+                }
+                HStack(spacing: 0) {
+                    ForEach(0..<MenuBarAutoGradient.defaultStopHexes.count, id: \.self) { index in
+                        VStack(spacing: 2) {
+                            ColorPicker(
+                                "",
+                                selection: Binding(
+                                    get: {
+                                        Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: stopHexes[index]) ?? .white)
+                                    },
+                                    set: { next in
+                                        var updated = stopHexes
+                                        updated[index] = MenuBarTextColorMode.hexString(from: NSColor(next))
+                                        menuBarAutoStopHexesRaw = MenuBarAutoGradient.encodeStopHexes(updated)
+                                    }
+                                ),
+                                supportsOpacity: false
+                            )
+                            .labelsHidden()
+                            Text("\(index * 25)%")
+                                .font(.system(size: Theme.fontSize(8.5), design: .monospaced))
+                                .foregroundStyle(Theme.tTertiary)
+                        }
+                        if index < MenuBarAutoGradient.defaultStopHexes.count - 1 {
+                            Spacer(minLength: 4)
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Text(L("最红上限"))
+                    .font(.system(size: Theme.fontSize(10)))
+                    .foregroundStyle(Theme.tSecondary)
+                Spacer(minLength: 8)
+                TextField(
+                    "50",
+                    text: Binding(
+                        get: { menuBarAutoMaxInput.isEmpty ? formattedInputValue : menuBarAutoMaxInput },
+                        set: { next in
+                            menuBarAutoMaxInput = next
+                            if let parsed = MenuBarAutoGradient.parseMillionsInput(next) {
+                                menuBarAutoMaxTokensM = parsed
+                            }
+                        }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: Theme.fontSize(10.5), weight: .semibold, design: .monospaced))
+                .multilineTextAlignment(.trailing)
+                .frame(width: 78)
+                Text("M")
+                    .font(.system(size: Theme.fontSize(10), weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.tSecondary)
+                if showsEquivalentBadge {
+                    Text("(= \(formattedCeiling))")
+                        .font(.system(size: Theme.fontSize(9.5), design: .monospaced))
+                        .foregroundStyle(Theme.tTertiary)
+                }
+            }
+
+            HStack(spacing: 6) {
+                ForEach([50.0, 100.0, 200.0, 500.0, 1000.0], id: \.self) { preset in
+                    let selected = abs(ceiling - preset) < 0.5
+                    Button(MenuBarAutoGradient.formattedMillions(preset, unitStyle: unitStyle)) {
+                        menuBarAutoMaxTokensM = preset
+                        menuBarAutoMaxInput = String(format: "%.0f", preset)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: Theme.fontSize(9.5), weight: selected ? .semibold : .medium, design: .monospaced))
+                    .foregroundStyle(selected ? Theme.tPrimary : Theme.tSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule().fill(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06))
+                    )
+                }
+                Spacer(minLength: 0)
+            }
+
+            Text(L("随 Token 消耗从白色平滑过渡到浅红、紫色、红色直至最红；额度百分比模式下按已用比例渐变。"))
+                .font(.system(size: Theme.fontSize(8.5)))
+                .foregroundStyle(Theme.tTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear {
+            menuBarAutoMaxInput = formattedInputValue
+            guard scrollable else { return }
+            TokeiMenuPanel.configureColorPanel()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
+    private var menuBarThresholdRulesEditor: some View {
+        let rules = menuBarThresholdRules
+        return VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
+                HStack(spacing: 6) {
+                    Text("≥")
+                        .font(.system(size: Theme.fontSize(10), weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.tTertiary)
+                    TextField(
+                        "0",
+                        text: Binding(
+                            get: {
+                                rule.minTokensM.rounded() == rule.minTokensM
+                                    ? String(format: "%.0f", rule.minTokensM)
+                                    : String(format: "%.1f", rule.minTokensM)
+                            },
+                            set: { next in
+                                guard let parsed = Double(next.trimmingCharacters(in: .whitespacesAndNewlines)),
+                                      parsed >= 0 else { return }
+                                var updated = rules
+                                updated[index].minTokensM = parsed
+                                saveMenuBarThresholdRules(updated)
+                            }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: Theme.fontSize(10), design: .monospaced))
+                    .frame(width: 50)
+                    Text("M")
+                        .font(.system(size: Theme.fontSize(9.5), weight: .medium, design: .monospaced))
+                        .foregroundStyle(Theme.tTertiary)
+
+                    ColorPicker(
+                        "",
+                        selection: Binding(
+                            get: {
+                                Color(nsColor: MenuBarTextColorMode.nsColor(fromHex: rule.colorHex) ?? .white)
+                            },
+                            set: { next in
+                                var updated = rules
+                                updated[index].colorHex = MenuBarTextColorMode.hexString(from: NSColor(next))
+                                saveMenuBarThresholdRules(updated)
+                            }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+
+                    TextField(
+                        L("可选文字，如 🔥"),
+                        text: Binding(
+                            get: { rule.text },
+                            set: { next in
+                                var updated = rules
+                                updated[index].text = next
+                                saveMenuBarThresholdRules(updated)
+                            }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: Theme.fontSize(10)))
+
+                    Button {
+                        guard rules.count > 1 else { return }
+                        var updated = rules
+                        updated.remove(at: index)
+                        saveMenuBarThresholdRules(updated)
+                        if scrollable && mode == .settings { layout.requestRefit() }
+                    } label: {
+                        Image(systemName: "minus.circle")
+                            .font(.system(size: Theme.fontSize(11)))
+                            .foregroundStyle(rules.count > 1 ? Theme.tSecondary : Theme.tTertiary.opacity(0.4))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(rules.count <= 1)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    var updated = rules
+                    let nextMin = (updated.map(\.minTokensM).max() ?? 0) + 20
+                    updated.append(
+                        MenuBarTokenThresholdRule(
+                            id: UUID().uuidString,
+                            minTokensM: nextMin,
+                            colorHex: "#EF4444",
+                            text: ""
+                        )
+                    )
+                    saveMenuBarThresholdRules(updated)
+                    if scrollable && mode == .settings { layout.requestRefit() }
+                } label: {
+                    Label(L("添加阈值"), systemImage: "plus.circle")
+                        .font(.system(size: Theme.fontSize(10), weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+
+                Spacer(minLength: 4)
+
+                Button(L("恢复默认")) {
+                    menuBarThresholdRulesRaw = ""
+                    if scrollable && mode == .settings { layout.requestRefit() }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: Theme.fontSize(9.5)))
+                .foregroundStyle(Theme.tSecondary)
+            }
+            .padding(.top, 2)
+
+            Text(L("按 Token 消耗（M）匹配最高满足条件的档位。文字留空仅显示数值；填写文字默认拼在数值前，含 {value} 可自定义位置。"))
+                .font(.system(size: Theme.fontSize(8.5)))
+                .foregroundStyle(Theme.tTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+        .onAppear {
+            guard scrollable else { return }
+            TokeiMenuPanel.configureColorPanel()
         }
     }
 
@@ -5043,6 +5601,317 @@ struct PanelView: View {
         }
     }
 
+    var settingsProfilesSection: some View {
+        settingsSection("square.stack.3d.down.right", L("配置方案")) {
+            ObservedControls(model: TokeiSettingsProfileStore.shared) { profileStore in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: Theme.fontSize(10)))
+                            .foregroundStyle(Theme.tTertiary)
+                            .padding(.top, 1)
+                        Text(L("将当前设置命名保存为配置方案并随时切换，也可通过 JSON 文件迁移；导入确认后会自动保存为一个方案。"))
+                            .font(.system(size: Theme.fontSize(9.5)))
+                            .foregroundStyle(Theme.tSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    HStack(spacing: 8) {
+                        settingsActionButton(icon: "square.and.arrow.up", title: L("导出…")) {
+                            exportCurrentSettingsProfile()
+                        }
+                        settingsActionButton(icon: "plus.rectangle.on.rectangle", title: L("保存当前配置…")) {
+                            pendingImportSettings = nil
+                            profileRenamingID = nil
+                            profileSaveDraftName = profileStore.suggestedNewProfileName()
+                            profileSaveDraftOpen.toggle()
+                            if scrollable && mode == .settings { layout.requestRefit() }
+                        }
+                        settingsActionButton(icon: "square.and.arrow.down", title: L("导入…")) {
+                            startImportSettingsProfile(profileStore: profileStore)
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    if profileSaveDraftOpen {
+                        HStack(spacing: 6) {
+                            TextField(L("方案名称"), text: $profileSaveDraftName)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: Theme.fontSize(11)))
+                            Button(L("保存")) {
+                                let saved = profileStore.saveCurrentAsProfile(name: profileSaveDraftName)
+                                profileSaveDraftOpen = false
+                                setProfileFeedback(L("已保存方案「%@」（%@ 项参数）", saved.name, saved.settings.count), isError: false)
+                                if scrollable && mode == .settings { layout.requestRefit() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            Button(L("取消")) {
+                                profileSaveDraftOpen = false
+                                if scrollable && mode == .settings { layout.requestRefit() }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.primary.opacity(0.05))
+                        )
+                    }
+
+                    if let pending = pendingImportSettings {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(L("已识别 %@ 项可迁移配置，确认导入后会立即应用并保存为新方案：", pending.count))
+                                .font(.system(size: Theme.fontSize(10), weight: .medium))
+                                .foregroundStyle(Theme.tPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 6) {
+                                TextField(L("方案名称"), text: $pendingImportProfileName)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: Theme.fontSize(11)))
+                                Button(L("确认导入")) {
+                                    let profile = profileStore.saveImportedProfile(
+                                        name: pendingImportProfileName,
+                                        settings: pending
+                                    )
+                                    let count = profileStore.applyProfile(profile)
+                                    pendingImportSettings = nil
+                                    applyImportedRuntimeChanges()
+                                    setProfileFeedback(L("已导入并应用方案「%@」（%@ 项参数）", profile.name, count), isError: false)
+                                    if scrollable && mode == .settings { layout.requestRefit() }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                Button(L("取消")) {
+                                    pendingImportSettings = nil
+                                    if scrollable && mode == .settings { layout.requestRefit() }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.accentColor.opacity(0.08))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.75)
+                        )
+                    }
+
+                    if let message = profileFeedbackMessage {
+                        HStack(spacing: 5) {
+                            Image(systemName: profileFeedbackIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                .font(.system(size: Theme.fontSize(10)))
+                            Text(message)
+                                .font(.system(size: Theme.fontSize(10)))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(profileFeedbackIsError ? Color.orange : Color.green)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L("已保存的配置"))
+                            .font(.system(size: Theme.fontSize(10.5), weight: .semibold))
+                            .foregroundStyle(Theme.tSecondary)
+                        if profileStore.profiles.isEmpty {
+                            Text(L("暂无已保存方案。点击「保存当前配置…」可快速备份当前全部外观、菜单栏和卡片设置。"))
+                                .font(.system(size: Theme.fontSize(9.5)))
+                                .foregroundStyle(Theme.tTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.vertical, 4)
+                        } else {
+                            ForEach(profileStore.profiles) { profile in
+                                let isActive = profileStore.lastAppliedProfileID == profile.id
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: isActive ? "checkmark.circle.fill" : "doc.text.fill")
+                                            .font(.system(size: Theme.fontSize(13)))
+                                            .foregroundStyle(isActive ? Color.green : Theme.tTertiary)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text(profile.name)
+                                                    .font(.system(size: Theme.fontSize(11.5), weight: .semibold))
+                                                    .foregroundStyle(Theme.tPrimary)
+                                                    .lineLimit(1)
+                                                if isActive {
+                                                    Text(L("最近使用"))
+                                                        .font(.system(size: Theme.fontSize(9), weight: .semibold))
+                                                        .foregroundStyle(Color.green)
+                                                        .padding(.horizontal, 5)
+                                                        .padding(.vertical, 1)
+                                                        .background(Capsule().fill(Color.green.opacity(0.14)))
+                                                }
+                                            }
+                                            Text(L("保存于 %@ · %@ 项参数", TokeiSettingsProfileStore.formattedSavedDate(profile.savedAt), profile.settings.count))
+                                                .font(.system(size: Theme.fontSize(9.5)))
+                                                .foregroundStyle(Theme.tTertiary)
+                                        }
+                                        Spacer(minLength: 6)
+                                        Button(L("使用")) {
+                                            let count = profileStore.applyProfile(profile)
+                                            applyImportedRuntimeChanges()
+                                            setProfileFeedback(L("已切换到方案「%@」（%@ 项参数）", profile.name, count), isError: false)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+
+                                        Menu {
+                                            Button(L("更新为当前配置")) {
+                                                profileStore.overwriteProfile(profile)
+                                                setProfileFeedback(L("已用当前配置更新「%@」", profile.name), isError: false)
+                                            }
+                                            Button(L("导出此方案…")) {
+                                                exportSavedSettingsProfile(profile)
+                                            }
+                                            Button(L("重命名")) {
+                                                profileSaveDraftOpen = false
+                                                profileRenamingID = profile.id
+                                                profileRenameDraft = profile.name
+                                                if scrollable && mode == .settings { layout.requestRefit() }
+                                            }
+                                            Divider()
+                                            Button(L("删除"), role: .destructive) {
+                                                if profileRenamingID == profile.id { profileRenamingID = nil }
+                                                profileStore.deleteProfile(profile)
+                                                if scrollable && mode == .settings { layout.requestRefit() }
+                                            }
+                                        } label: {
+                                            Image(systemName: "ellipsis.circle")
+                                                .font(.system(size: Theme.fontSize(13)))
+                                                .foregroundStyle(Theme.tSecondary)
+                                                .padding(3)
+                                                .contentShape(Circle())
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .menuIndicator(.hidden)
+                                        .fixedSize()
+                                        .buttonStyle(.panelHover)
+                                        .accessibilityLabel(Text(L("更多")))
+                                    }
+
+                                    if profileRenamingID == profile.id {
+                                        HStack(spacing: 6) {
+                                            TextField(L("新方案名称"), text: $profileRenameDraft)
+                                                .textFieldStyle(.roundedBorder)
+                                                .font(.system(size: Theme.fontSize(10.5)))
+                                            Button(L("确定")) {
+                                                profileStore.renameProfile(profile, to: profileRenameDraft)
+                                                profileRenamingID = nil
+                                                if scrollable && mode == .settings { layout.requestRefit() }
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                            .controlSize(.small)
+                                            Button(L("取消")) {
+                                                profileRenamingID = nil
+                                                if scrollable && mode == .settings { layout.requestRefit() }
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.small)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(Color.primary.opacity(0.04))
+                                )
+                            }
+                        }
+                    }
+
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: Theme.fontSize(9.5)))
+                            .foregroundStyle(Theme.tTertiary)
+                            .padding(.top, 1)
+                        Text(L("登录项、密钥凭据、本机同步路径、设备名与隐私分析开关不会迁移，已保存的方案仅保留在本机。"))
+                            .font(.system(size: Theme.fontSize(8.5)))
+                            .foregroundStyle(Theme.tTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func setProfileFeedback(_ message: String, isError: Bool) {
+        profileFeedbackMessage = message
+        profileFeedbackIsError = isError
+    }
+
+    private func exportCurrentSettingsProfile() {
+        let snapshot = TokeiSettingsCatalog.capture()
+        guard let result = TokeiSettingsProfileStore.presentExportPanel(
+            settings: snapshot,
+            profileName: nil,
+            appName: AppMetadata.displayName,
+            appVersion: Updater.releaseTag
+        ) else { return }
+        switch result {
+        case .success(let exported):
+            setProfileFeedback(L("已导出 %@ 项配置到 %@", exported.count, exported.url.lastPathComponent), isError: false)
+        case .failure(let error):
+            setProfileFeedback(L("导出失败：%@", error.localizedDescription), isError: true)
+        }
+    }
+
+    private func exportSavedSettingsProfile(_ profile: TokeiSettingsProfile) {
+        guard let result = TokeiSettingsProfileStore.presentExportPanel(
+            settings: profile.settings,
+            profileName: profile.name,
+            appName: AppMetadata.displayName,
+            appVersion: Updater.releaseTag
+        ) else { return }
+        switch result {
+        case .success(let exported):
+            setProfileFeedback(L("已导出方案「%@」（%@ 项参数）", profile.name, exported.count), isError: false)
+        case .failure(let error):
+            setProfileFeedback(L("导出失败：%@", error.localizedDescription), isError: true)
+        }
+    }
+
+    private func startImportSettingsProfile(profileStore: TokeiSettingsProfileStore) {
+        guard let result = TokeiSettingsProfileStore.presentImportPanel() else { return }
+        switch result {
+        case .success(let imported):
+            profileSaveDraftOpen = false
+            profileRenamingID = nil
+            pendingImportProfileName = imported.payload.profileName?.isEmpty == false
+                ? (imported.payload.profileName ?? imported.fileName)
+                : imported.fileName
+            pendingImportSettings = imported.payload.settings
+            profileFeedbackMessage = nil
+            if scrollable && mode == .settings { layout.requestRefit() }
+        case .failure(let error):
+            setProfileFeedback(L("导入失败：%@", error.localizedDescription), isError: true)
+        }
+    }
+
+    private func applyImportedRuntimeChanges() {
+        let defaults = UserDefaults.standard
+        Updater.shared.setAutomaticChecksEnabled(Updater.automaticChecksEnabled(in: defaults))
+        Self.syncQoderIdeConfigOnLaunch()
+        Self.syncGrokLiveQuotaConfigOnLaunch()
+        Self.syncQwenWorkQuotaConfigOnLaunch()
+        Self.syncProviderQuotaConfigOnLaunch()
+        let museEnabled = defaults.bool(forKey: "showMuse")
+        SyncManager.setMuseEnabled(museEnabled)
+        let doubaoQuotaEnabled = defaults.bool(forKey: DoubaoWorkQuotaBridge.defaultsKey)
+        SyncManager.setDoubaoWorkQuotaEnabled(doubaoQuotaEnabled)
+        DoubaoWorkQuotaBridge.shared.configure(enabled: doubaoQuotaEnabled)
+        store.sitReminder.updateRunning()
+        NotificationCenter.default.post(name: TokeiAppearance.didChangeNotification, object: nil)
+        NotificationCenter.default.post(name: L10n.languageDidChange, object: nil)
+        NotificationCenter.default.post(name: PanelHoverSettings.didChangeNotification, object: nil)
+        (NSApp.delegate as? AppDelegate)?.updateStatusTitle()
+        store.refresh()
+    }
+
     private struct AgentSettingEntry: Identifiable {
         let id: String
         let name: String
@@ -5053,10 +5922,10 @@ struct PanelView: View {
 
     private var agentSettingEntries: [AgentSettingEntry] {
         [
-            .init(id: "claude", name: "Claude", tint: Theme.claude, isOn: $showClaude),
             .init(id: "codex", name: "Codex", tint: Theme.codex, isOn: $showCodex),
-            .init(id: "skydive", name: "Skydive", tint: Theme.skydive, isOn: $showSkydive),
+            .init(id: "claude", name: "Claude", tint: Theme.claude, isOn: $showClaude),
             .init(id: "gemini", name: "Gemini / Antigravity", tint: Theme.gemini, isOn: $showGemini),
+            .init(id: "skydive", name: "Skydive", tint: Theme.skydive, isOn: $showSkydive),
             .init(id: "cursor", name: L("Grok Build 账号"), tint: Theme.cursor, isOn: $showCursor),
             .init(id: "grok", name: "Grok Build CLI", tint: Theme.grok, isOn: $showGrok),
             .init(id: "zed", name: "Zed", tint: Theme.zed, isOn: $showZed),
@@ -6327,11 +7196,38 @@ struct PanelView: View {
         .padding(.vertical, 5)
     }
 
+    func settingsControlRow<C: View>(_ title: String, subtitle: String? = nil,
+                                     @ViewBuilder control: () -> C) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: Theme.fontSize(12)))
+                    .panelBodyWeight()
+                    .foregroundStyle(Theme.tPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: Theme.fontSize(9.5)))
+                        .foregroundStyle(Theme.tTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            control()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
     func menuBarStyleTile(_ style: MenuBarStyle) -> some View {
         let selected = style.rawValue == menuBarStyle
         let resolvedColorMode = MenuBarTextColorMode(rawValue: menuBarTextColorMode) ?? .styleDefault
         let previewBackdrop: Color = switch resolvedColorMode {
-        case .white: Color.black.opacity(0.32)
+        case .white, .autoGradient, .thresholds: Color.black.opacity(0.32)
         case .black: Color.white.opacity(0.68)
         case .styleDefault, .system, .custom: Theme.surfaceSubtle
         }
@@ -6347,7 +7243,12 @@ struct PanelView: View {
                     tokenPeriod: MenuBarTokenPeriod(rawValue: menuBarTokenPeriod) ?? .today,
                     tokenSources: Array(menuBarTokenSelectedSources.prefix(2)),
                     textColorMode: resolvedColorMode,
-                    customTextHex: menuBarTextCustomHex
+                    customTextHex: menuBarTextCustomHex,
+                    fontSize: menuBarTextFontSize,
+                    fontWeight: MenuBarTextWeight(rawValue: menuBarTextWeightRaw) ?? .semibold,
+                    autoMaxTokensM: menuBarAutoMaxTokensM,
+                    autoStopHexes: MenuBarAutoGradient.decodeStopHexes(from: menuBarAutoStopHexesRaw),
+                    thresholdRules: menuBarThresholdRules
                 )
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)

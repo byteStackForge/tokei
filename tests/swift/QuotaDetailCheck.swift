@@ -152,7 +152,7 @@ struct QuotaDetailCheck {
         expect(Set(wire.keys) == ["daily", "cycles", "devices", "missing", "now"], "stable snapshot format")
         let decoded = try JSONDecoder().decode(QuotaDetailPayload.self, from: bytes)
         let group = decoded.cycleIndex.group(for: "claude")!
-        expect(decoded.cycleIndex.tools == ["antigravity", "claude"], "provider order")
+        expect(decoded.cycleIndex.tools == ["claude", "antigravity"], "provider order")
         expect(group.completed.map(\.start) == [200, 100] && group.current?.start == 900, "sort and current")
         expect(group.peakTokens == 350 && group.hasShortWeek, "history display scale")
         expect(decoded.cycleIndex.antigravityWindows == [antigravity.window_id!, "another"], "pool choices")

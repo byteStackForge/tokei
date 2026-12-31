@@ -17,7 +17,7 @@ struct QuotaDailyChartsCheck {
         precondition(before.claude == 20 && before.bars.count == 12)
         let month = series(.month, midnight)
         precondition(month.hasRows && month.claude == 18 && month.codex == 8 && month.grok == 12)
-        precondition(month.bars.map(\.tokens) == [3, 2, 3, 4, 2, 3, 5, 2, 3])
+        precondition(month.bars.map(\.tokens) == [2, 3, 3, 2, 4, 3, 2, 5, 3])
         precondition(month.strideDays == 4 && month.pointsByDay.count == 2)
         let day = calendar.date(byAdding: .day, value: -1, to: midnight)!
         precondition(month.pointsByDay[day]?.c == 4)

@@ -16,8 +16,8 @@ enum AntigravityHistoryWindow: String, CaseIterable, Identifiable {
 }
 
 enum QuotaHistoryTool: String, CaseIterable, Identifiable {
-    case claude = "Claude Code"
     case codex = "Codex"
+    case claude = "Claude Code"
     case antigravity = "Antigravity"
 
     var id: String { rawValue }

@@ -23,7 +23,7 @@ enum MenuBarTokenPeriod: String, CaseIterable, Identifiable {
 
 /// Token 来源独立于额度窗口，选两个 Claude 窗口也不会重复显示同一份今日用量。
 enum MenuBarTokenSource: String, CaseIterable, Identifiable {
-    case claude, codex, antigravity, grok
+    case codex, claude, antigravity, grok
     var id: String { rawValue }
     var defaultsKey: String { "menuBarToken" + rawValue.prefix(1).uppercased() + String(rawValue.dropFirst()) }
     var defaultEnabled: Bool { self == .claude || self == .codex }

@@ -147,7 +147,7 @@ struct QuotaCycleIndex {
             groups[key, default: QuotaCycleGroup()].add(cycle)
             if cycle.current { live[cycle.tool, default: []].append(cycle) }
         }
-        tools = ["antigravity", "claude", "codex", "grok"].filter(present.contains)
+        tools = ["codex", "claude", "antigravity", "grok"].filter(present.contains)
         for key in Array(groups.keys) {
             groups[key]?.completed.sort { $0.start > $1.start }
         }

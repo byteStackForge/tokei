@@ -75,7 +75,7 @@ struct QuotaHistoryView: View {
     }
 
     @ObservedObject private var detail = QuotaDetailRepository.shared
-    @State private var tool: QuotaHistoryTool = .claude
+    @State private var tool: QuotaHistoryTool = .codex
     @State private var span: QuotaHistorySpan = .day
     @State private var adjusted: QuotaViewport?
 
@@ -398,7 +398,12 @@ struct QuotaHistoryView: View {
 
     /// 拿不到额度读数的工具 —— 周期切不出来,得告诉用户怎么把它找回来。
     private var missingTools: [String] {
-        detail.payload?.missing ?? []
+        let order = ["codex": 0, "claude": 1, "antigravity": 2, "grok": 3]
+        return (detail.payload?.missing ?? []).enumerated().sorted { lhs, rhs in
+            let leftRank = order[lhs.element] ?? Int.max
+            let rightRank = order[rhs.element] ?? Int.max
+            return leftRank == rightRank ? lhs.offset < rhs.offset : leftRank < rightRank
+        }.map(\.element)
     }
 
     private func missingHint(_ tool: String) -> String {
@@ -680,8 +685,8 @@ struct QuotaHistoryView: View {
         return Card(tint: Theme.codex) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
-                    dailyStat("Claude Code", data.claude, Theme.claude)
                     dailyStat("Codex", data.codex, Theme.codex)
+                    dailyStat("Claude Code", data.claude, Theme.claude)
                     dailyStat("Grok", data.grok, Theme.grok)
                     dailyStat(L("合计"), data.claude + data.codex + data.grok, Theme.tPrimary)
                 }
@@ -1022,8 +1027,8 @@ private struct QuotaDailyChart: View {
             .foregroundStyle(by: .value(L("工具"), bar.tool))
         }
         .chartForegroundStyleScale(
-            domain: ["Claude Code", "Codex", "Grok"],
-            range: [Theme.claude, Theme.codex, Theme.grok]
+            domain: ["Codex", "Claude Code", "Grok"],
+            range: [Theme.codex, Theme.claude, Theme.grok]
         )
         .chartLegend(position: .top, alignment: .trailing, spacing: 10)
         .chartXAxis {
@@ -1090,8 +1095,8 @@ private struct DailyHoverOverlay: View {
             Text(point.d)
                 .font(.system(size: Theme.fontSize(9.5), weight: .semibold, design: .monospaced))
                 .foregroundStyle(Theme.tPrimary)
-            hoverRow("Claude Code", point.c, Theme.claude)
             hoverRow("Codex", point.x, Theme.codex)
+            hoverRow("Claude Code", point.c, Theme.claude)
             hoverRow("Grok", point.g, Theme.grok)
             Text(L("合计 %@", Fmt.grouped(point.total)))
                 .font(.system(size: Theme.fontSize(8.5), design: .monospaced))

@@ -38,6 +38,8 @@ enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Sendable {
     case white
     case black
     case custom
+    case autoGradient
+    case thresholds
 
     static let defaultsKey = "menuBarTextColorMode"
     static let customHexDefaultsKey = "menuBarTextCustomColorHex"
@@ -52,6 +54,8 @@ enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Sendable {
         case .white: return L("纯白")
         case .black: return L("纯黑")
         case .custom: return L("自定义")
+        case .autoGradient: return L("自动")
+        case .thresholds: return L("阈值")
         }
     }
 
@@ -98,7 +102,55 @@ enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Sendable {
         case .white: return .white
         case .black: return .black
         case .custom: return nsColor(fromHex: customHex) ?? defaultColor
+        case .autoGradient: return MenuBarAutoGradient.nsColor(progress: 0.5)
+        case .thresholds:
+            return MenuBarTokenThresholdRule.persisted().first
+                .flatMap { nsColor(fromHex: $0.colorHex) } ?? defaultColor
         }
+    }
+
+    static func resolvedNSColor(
+        for metric: MenuBarMetric,
+        defaultColor: NSColor,
+        mode: MenuBarTextColorMode = current,
+        customHex: String = persistedCustomHex(),
+        autoMaxTokensM: Double = MenuBarAutoGradient.persistedMaxTokensM(),
+        autoStopHexes: [String] = MenuBarAutoGradient.persistedStopHexes(),
+        thresholdRules: [MenuBarTokenThresholdRule] = MenuBarTokenThresholdRule.persisted()
+    ) -> NSColor {
+        switch mode {
+        case .styleDefault, .system, .white, .black, .custom:
+            return resolvedNSColor(defaultColor: defaultColor, mode: mode, customHex: customHex)
+        case .autoGradient:
+            if let tokens = metric.tokens {
+                return MenuBarAutoGradient.nsColor(tokens: tokens, maxTokensM: autoMaxTokensM, stopHexes: autoStopHexes)
+            }
+            if let remaining = metric.remaining {
+                let usedProgress = min(max((100.0 - remaining) / 100.0, 0), 1)
+                return MenuBarAutoGradient.nsColor(progress: usedProgress, stopHexes: autoStopHexes)
+            }
+            return MenuBarAutoGradient.nsColor(progress: 0, stopHexes: autoStopHexes)
+        case .thresholds:
+            if let tokens = metric.tokens,
+               let rule = MenuBarTokenThresholdRule.match(tokens: tokens, in: thresholdRules),
+               let color = nsColor(fromHex: rule.colorHex) {
+                return color
+            }
+            return defaultColor
+        }
+    }
+
+    static func resolvedDisplayText(
+        for metric: MenuBarMetric,
+        mode: MenuBarTextColorMode = current,
+        thresholdRules: [MenuBarTokenThresholdRule] = MenuBarTokenThresholdRule.persisted()
+    ) -> String {
+        guard mode == .thresholds,
+              let tokens = metric.tokens,
+              let rule = MenuBarTokenThresholdRule.match(tokens: tokens, in: thresholdRules) else {
+            return metric.value
+        }
+        return rule.formattedText(for: metric.value)
     }
 
     static func resolvedSeparatorNSColor(
@@ -113,6 +165,8 @@ enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Sendable {
         case .black: return NSColor.black.withAlphaComponent(0.65)
         case .custom:
             return (nsColor(fromHex: customHex) ?? defaultColor).withAlphaComponent(0.72)
+        case .autoGradient, .thresholds:
+            return NSColor.white.withAlphaComponent(0.72)
         }
     }
 
@@ -128,7 +182,326 @@ enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Sendable {
         case .black: return .black
         case .custom:
             return nsColor(fromHex: customHex).map(Color.init(nsColor:)) ?? defaultColor
+        case .autoGradient:
+            return Color(nsColor: MenuBarAutoGradient.nsColor(progress: 0.5))
+        case .thresholds:
+            return MenuBarTokenThresholdRule.persisted().first
+                .flatMap { nsColor(fromHex: $0.colorHex) }
+                .map(Color.init(nsColor:)) ?? defaultColor
         }
+    }
+
+    static func resolvedSwiftUIColor(
+        defaultColor: Color,
+        mode: MenuBarTextColorMode,
+        customHex: String,
+        sampleTokens: Int?,
+        sampleRemaining: Double?,
+        autoMaxTokensM: Double,
+        autoStopHexes: [String] = MenuBarAutoGradient.defaultStopHexes,
+        thresholdRules: [MenuBarTokenThresholdRule]
+    ) -> Color {
+        switch mode {
+        case .styleDefault, .system, .white, .black, .custom:
+            return resolvedSwiftUIColor(defaultColor: defaultColor, mode: mode, customHex: customHex)
+        case .autoGradient:
+            if let tokens = sampleTokens {
+                return Color(nsColor: MenuBarAutoGradient.nsColor(tokens: tokens, maxTokensM: autoMaxTokensM, stopHexes: autoStopHexes))
+            }
+            if let remaining = sampleRemaining {
+                let usedProgress = min(max((100.0 - remaining) / 100.0, 0), 1)
+                return Color(nsColor: MenuBarAutoGradient.nsColor(progress: usedProgress, stopHexes: autoStopHexes))
+            }
+            return Color(nsColor: MenuBarAutoGradient.nsColor(progress: 0, stopHexes: autoStopHexes))
+        case .thresholds:
+            if let tokens = sampleTokens,
+               let rule = MenuBarTokenThresholdRule.match(tokens: tokens, in: thresholdRules),
+               let color = nsColor(fromHex: rule.colorHex) {
+                return Color(nsColor: color)
+            }
+            return defaultColor
+        }
+    }
+}
+
+enum MenuBarTextWeight: String, CaseIterable, Identifiable, Sendable {
+    case regular
+    case medium
+    case semibold
+    case bold
+    case heavy
+
+    static let defaultsKey = "menuBarTextWeight"
+    static let defaultWeight: MenuBarTextWeight = .semibold
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .regular: return L("常规")
+        case .medium: return L("适中")
+        case .semibold: return L("半粗")
+        case .bold: return L("粗体")
+        case .heavy: return L("特粗")
+        }
+    }
+
+    var nsWeight: NSFont.Weight {
+        switch self {
+        case .regular: return .regular
+        case .medium: return .medium
+        case .semibold: return .semibold
+        case .bold: return .bold
+        case .heavy: return .heavy
+        }
+    }
+
+    var swiftUIWeight: Font.Weight {
+        switch self {
+        case .regular: return .regular
+        case .medium: return .medium
+        case .semibold: return .semibold
+        case .bold: return .bold
+        case .heavy: return .heavy
+        }
+    }
+
+    static func persisted(in defaults: UserDefaults = .standard) -> MenuBarTextWeight {
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? defaultWeight
+    }
+}
+
+enum MenuBarTextTypography {
+    static let fontSizeDefaultsKey = "menuBarTextFontSize"
+    static let defaultFontSize: Double = 12.0
+    static let minFontSize: Double = 9.0
+    static let maxFontSize: Double = 16.0
+
+    static func clampedFontSize(_ raw: Double) -> Double {
+        let clamped = min(max(raw, minFontSize), maxFontSize)
+        return (clamped * 2).rounded() / 2
+    }
+
+    static func persistedFontSize(in defaults: UserDefaults = .standard) -> Double {
+        guard defaults.object(forKey: fontSizeDefaultsKey) != nil else { return defaultFontSize }
+        return clampedFontSize(defaults.double(forKey: fontSizeDefaultsKey))
+    }
+
+    static func currentNSFont(in defaults: UserDefaults = .standard) -> NSFont {
+        let size = CGFloat(persistedFontSize(in: defaults))
+        let weight = MenuBarTextWeight.persisted(in: defaults).nsWeight
+        return NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+    }
+}
+
+enum MenuBarAutoGradient {
+    static let maxTokensMDefaultsKey = "menuBarAutoGradientMaxTokensM"
+    static let stopHexesDefaultsKey = "menuBarAutoGradientStopHexes"
+    static let defaultMaxTokensM: Double = 50.0
+    static let minMaxTokensM: Double = 1.0
+    static let maxMaxTokensM: Double = 100_000.0
+
+    /// 随 Token 消耗递增：白色 -> 浅红 -> 紫色 -> 红色 -> 最红。
+    static let stopLocations: [Double] = [0.00, 0.25, 0.50, 0.75, 1.00]
+    static let defaultStopHexes: [String] = ["#FFFFFF", "#FFA3B5", "#A855F7", "#EF4444", "#CC001F"]
+    static let stops: [(location: Double, hex: String)] = [
+        (0.00, "#FFFFFF"),
+        (0.25, "#FFA3B5"),
+        (0.50, "#A855F7"),
+        (0.75, "#EF4444"),
+        (1.00, "#CC001F"),
+    ]
+
+    static func decodeStopHexes(from raw: String) -> [String] {
+        let parts = raw
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+        guard parts.count == defaultStopHexes.count else { return defaultStopHexes }
+        return zip(parts, defaultStopHexes).map { candidate, fallback in
+            MenuBarTextColorMode.nsColor(fromHex: candidate) != nil ? candidate : fallback
+        }
+    }
+
+    static func encodeStopHexes(_ hexes: [String]) -> String {
+        let normalized = (0..<defaultStopHexes.count).map { index -> String in
+            if index < hexes.count,
+               MenuBarTextColorMode.nsColor(fromHex: hexes[index]) != nil {
+                return hexes[index].trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            }
+            return defaultStopHexes[index]
+        }
+        return normalized.joined(separator: ",")
+    }
+
+    static func persistedStopHexes(in defaults: UserDefaults = .standard) -> [String] {
+        decodeStopHexes(from: defaults.string(forKey: stopHexesDefaultsKey) ?? "")
+    }
+
+    static func clampedMaxTokensM(_ raw: Double) -> Double {
+        guard raw.isFinite else { return defaultMaxTokensM }
+        return min(max(raw, minMaxTokensM), maxMaxTokensM)
+    }
+
+    static func formattedMillions(_ millions: Double, unitStyle: TokenUnitStyle = TokenUnitStyle.current) -> String {
+        let clamped = max(0, millions)
+        if unitStyle == .localized && L10n.isChinese && clamped >= 100 {
+            let yi = clamped / 100.0
+            if abs(yi.rounded() - yi) < 0.05 {
+                return String(format: "%.0f", yi.rounded()) + L("亿")
+            }
+            return String(format: "%.1f", yi) + L("亿")
+        }
+        if clamped >= 1000 {
+            let billions = clamped / 1000.0
+            if abs(billions.rounded() - billions) < 0.05 {
+                return String(format: "%.0fB", billions.rounded())
+            }
+            return String(format: "%.1fB", billions)
+        }
+        if abs(clamped.rounded() - clamped) < 0.05 {
+            return String(format: "%.0fM", clamped.rounded())
+        }
+        return String(format: "%.1fM", clamped)
+    }
+
+    /// 支持输入纯数字（按 M 计）或带 M / B / 亿 单位（如 `200`、`200M`、`2亿`、`1.5B`）。
+    static func parseMillionsInput(_ raw: String) -> Double? {
+        let trimmed = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "")
+            .uppercased()
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasSuffix("亿") || trimmed.hasSuffix("億") { // l10n-ignore
+            guard let value = Double(String(trimmed.dropLast()).trimmingCharacters(in: .whitespaces)),
+                  value > 0 else { return nil }
+            return clampedMaxTokensM(value * 100.0)
+        }
+        if trimmed.hasSuffix("B") {
+            guard let value = Double(String(trimmed.dropLast()).trimmingCharacters(in: .whitespaces)),
+                  value > 0 else { return nil }
+            return clampedMaxTokensM(value * 1000.0)
+        }
+        if trimmed.hasSuffix("M") {
+            guard let value = Double(String(trimmed.dropLast()).trimmingCharacters(in: .whitespaces)),
+                  value > 0 else { return nil }
+            return clampedMaxTokensM(value)
+        }
+        guard let value = Double(trimmed), value > 0 else { return nil }
+        return clampedMaxTokensM(value)
+    }
+
+    static func persistedMaxTokensM(in defaults: UserDefaults = .standard) -> Double {
+        guard defaults.object(forKey: maxTokensMDefaultsKey) != nil else { return defaultMaxTokensM }
+        let value = defaults.double(forKey: maxTokensMDefaultsKey)
+        return value > 0 ? clampedMaxTokensM(value) : defaultMaxTokensM
+    }
+
+    static func nsColor(
+        tokens: Int,
+        maxTokensM: Double = persistedMaxTokensM(),
+        stopHexes: [String] = persistedStopHexes()
+    ) -> NSColor {
+        let ceiling = max(1.0, clampedMaxTokensM(maxTokensM) * 1_000_000.0)
+        let progress = min(max(Double(max(0, tokens)) / ceiling, 0), 1)
+        return nsColor(progress: progress, stopHexes: stopHexes)
+    }
+
+    static func nsColor(progress raw: Double, stopHexes: [String] = persistedStopHexes()) -> NSColor {
+        let progress = min(max(raw, 0), 1)
+        let normalizedHexes = decodeStopHexes(from: encodeStopHexes(stopHexes))
+        let resolvedStops: [(Double, NSColor)] = zip(stopLocations, normalizedHexes).compactMap { location, hex in
+            guard let color = MenuBarTextColorMode.nsColor(fromHex: hex)?.usingColorSpace(.sRGB) else {
+                return nil
+            }
+            return (location, color)
+        }
+        guard let first = resolvedStops.first, let last = resolvedStops.last else { return .white }
+        if progress <= first.0 { return first.1 }
+        if progress >= last.0 { return last.1 }
+        for index in 0..<(resolvedStops.count - 1) {
+            let left = resolvedStops[index]
+            let right = resolvedStops[index + 1]
+            if progress >= left.0 && progress <= right.0 {
+                let span = max(0.0001, right.0 - left.0)
+                let ratio = CGFloat((progress - left.0) / span)
+                let red = left.1.redComponent + (right.1.redComponent - left.1.redComponent) * ratio
+                let green = left.1.greenComponent + (right.1.greenComponent - left.1.greenComponent) * ratio
+                let blue = left.1.blueComponent + (right.1.blueComponent - left.1.blueComponent) * ratio
+                return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1.0)
+            }
+        }
+        return last.1
+    }
+
+    static func swiftUIGradientStops(stopHexes: [String] = persistedStopHexes()) -> [Gradient.Stop] {
+        let normalizedHexes = decodeStopHexes(from: encodeStopHexes(stopHexes))
+        return zip(stopLocations, normalizedHexes).compactMap { location, hex in
+            MenuBarTextColorMode.nsColor(fromHex: hex).map {
+                Gradient.Stop(color: Color(nsColor: $0), location: location)
+            }
+        }
+    }
+}
+
+struct MenuBarTokenThresholdRule: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    /// 触发下限（单位：M Token，例如 0、10、25、50）
+    var minTokensM: Double
+    /// 该档位文字颜色 HEX
+    var colorHex: String
+    /// 可选自定义文字（留空只显示原数值；含 `{value}` 按模板替换，否则拼在数值前）
+    var text: String
+
+    static let defaultsKey = "menuBarTokenThresholdRules"
+
+    static let defaultRules: [MenuBarTokenThresholdRule] = [
+        .init(id: "tier-0", minTokensM: 0, colorHex: "#FFFFFF", text: ""),
+        .init(id: "tier-10", minTokensM: 10, colorHex: "#FFA3B5", text: ""),
+        .init(id: "tier-25", minTokensM: 25, colorHex: "#A855F7", text: ""),
+        .init(id: "tier-50", minTokensM: 50, colorHex: "#EF4444", text: ""),
+        .init(id: "tier-100", minTokensM: 100, colorHex: "#CC001F", text: ""),
+    ]
+
+    static func decode(from raw: String) -> [MenuBarTokenThresholdRule] {
+        guard !raw.isEmpty,
+              let data = raw.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([MenuBarTokenThresholdRule].self, from: data),
+              !decoded.isEmpty else {
+            return defaultRules
+        }
+        return decoded
+    }
+
+    static func encode(_ rules: [MenuBarTokenThresholdRule]) -> String {
+        guard let data = try? JSONEncoder().encode(rules),
+              let json = String(data: data, encoding: .utf8) else {
+            return ""
+        }
+        return json
+    }
+
+    static func persisted(in defaults: UserDefaults = .standard) -> [MenuBarTokenThresholdRule] {
+        decode(from: defaults.string(forKey: defaultsKey) ?? "")
+    }
+
+    static func match(tokens: Int, in rules: [MenuBarTokenThresholdRule]) -> MenuBarTokenThresholdRule? {
+        let sorted = rules.sorted { $0.minTokensM < $1.minTokensM }
+        guard !sorted.isEmpty else { return nil }
+        let millions = Double(max(0, tokens)) / 1_000_000.0
+        var matched = sorted.first
+        for rule in sorted where millions >= rule.minTokensM {
+            matched = rule
+        }
+        return matched
+    }
+
+    func formattedText(for value: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return value }
+        if trimmed.contains("{value}") {
+            return trimmed.replacingOccurrences(of: "{value}", with: value)
+        }
+        return "\(trimmed) \(value)"
     }
 }
 
@@ -173,19 +546,19 @@ enum MenuBarQuotaWindow {
 /// 菜单栏额度来源（与面板「显示卡片」独立；只控制状态栏显示哪些剩余额度）。
 /// 每一项都是一个具体窗口，`allCases` 的顺序即状态栏的显示优先级。
 enum MenuBarQuotaSource: String, CaseIterable, Identifiable {
+    case codex5h
+    case codexWeek
     case claude5h
     case claudeWeek
     case claudeFable
-    case codex5h
-    case codexWeek
-    case kimi5h
-    case kimiSubscription
-    case grok
     case antigravityGeminiWeek
     case antigravityGemini5h
     case antigravityClaudeGPTWeek
     case antigravityClaudeGPT5h
     case antigravityArgonWeek
+    case kimi5h
+    case kimiSubscription
+    case grok
 
     var id: String { rawValue }
 
@@ -820,7 +1193,7 @@ struct MenuBarPresentation {
 }
 
 enum MenuBarTitleRenderer {
-    private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+    private static var valueFont: NSFont { MenuBarTextTypography.currentNSFont() }
     private static let colorSeparator = textColor(.labelColor, opacity: 0.75)
 
     static func render(style: MenuBarStyle, density: MenuBarDensity, keepAwake: Bool,
@@ -952,8 +1325,9 @@ enum MenuBarTitleRenderer {
 
     private static func appendValue(_ metric: MenuBarMetric, color: NSColor,
                                     to title: NSMutableAttributedString) {
-        let resolved = MenuBarTextColorMode.resolvedNSColor(defaultColor: color)
-        title.append(NSAttributedString(string: metric.value, attributes: [
+        let resolved = MenuBarTextColorMode.resolvedNSColor(for: metric, defaultColor: color)
+        let displayText = MenuBarTextColorMode.resolvedDisplayText(for: metric)
+        title.append(NSAttributedString(string: displayText, attributes: [
             .font: valueFont,
             .baselineOffset: 1,
             .foregroundColor: metric.stale ? textColor(resolved, opacity: staleAlpha) : resolved,
@@ -1063,30 +1437,37 @@ enum MenuBarTitleRenderer {
 struct MenuBarStylePreview: View {
     var style: MenuBarStyle
     var density: MenuBarDensity
-    var sources: [MenuBarQuotaSource] = [.claude5h, .codexWeek]
+    var sources: [MenuBarQuotaSource] = [.codexWeek, .claude5h]
     var content: MenuBarContent = .quota
     var tokenPeriod: MenuBarTokenPeriod = .today
-    var tokenSources: [MenuBarTokenSource] = [.claude, .codex]
+    var tokenSources: [MenuBarTokenSource] = [.codex, .claude]
     var textColorMode: MenuBarTextColorMode = .styleDefault
     var customTextHex: String = MenuBarTextColorMode.defaultCustomHex
+    var fontSize: Double = MenuBarTextTypography.defaultFontSize
+    var fontWeight: MenuBarTextWeight = MenuBarTextWeight.defaultWeight
+    var autoMaxTokensM: Double = MenuBarAutoGradient.defaultMaxTokensM
+    var autoStopHexes: [String] = MenuBarAutoGradient.defaultStopHexes
+    var thresholdRules: [MenuBarTokenThresholdRule] = MenuBarTokenThresholdRule.defaultRules
 
     private struct Sample: Identifiable {
         var kind: MenuBarMetricKind
         var value: String
+        var tokens: Int?
+        var remaining: Double?
         var id: String { kind.displayName }
     }
 
     /// 样本值从高到低排，最后一项就是「单额度」会挑中的那个。
     private var samples: [Sample] {
         if content == .tokens {
-            let values = ["12.4M", "8.6M"]
+            let specs: [(String, Int)] = [("12.4M", 12_400_000), ("8.6M", 8_600_000)]
             return Array(tokenSources.prefix(2)).enumerated().map {
-                Sample(kind: .tokens($1, tokenPeriod), value: values[$0])
+                Sample(kind: .tokens($1, tokenPeriod), value: specs[$0].0, tokens: specs[$0].1, remaining: nil)
             }
         }
-        let values = ["98", "85"]
-        return Array(sources.prefix(values.count)).enumerated().map {
-            Sample(kind: .quota($1), value: values[$0])
+        let specs: [(String, Double)] = [("98", 98), ("85", 85)]
+        return Array(sources.prefix(specs.count)).enumerated().map {
+            Sample(kind: .quota($1), value: specs[$0].0, tokens: nil, remaining: specs[$0].1)
         }
     }
 
@@ -1094,9 +1475,14 @@ struct MenuBarStylePreview: View {
         density == .full ? samples : (content == .tokens ? Array(samples.prefix(1)) : Array(samples.suffix(1)))
     }
 
+    private var previewFontSize: CGFloat {
+        let scale = CGFloat(MenuBarTextTypography.clampedFontSize(fontSize) / MenuBarTextTypography.defaultFontSize)
+        return max(8, min(14, (10 * scale).rounded()))
+    }
+
     var body: some View {
         HStack(spacing: style == .compact ? 5 : 6) { previewContent }
-        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+        .font(.system(size: previewFontSize, weight: fontWeight.swiftUIWeight, design: .monospaced))
         .frame(height: 20)
         .accessibilityLabel(L("%@菜单栏预览", style.label))
     }
@@ -1184,6 +1570,28 @@ struct MenuBarStylePreview: View {
             .foregroundStyle(Theme.tSecondary)
     }
 
+    private func previewText(for sample: Sample) -> String {
+        guard textColorMode == .thresholds,
+              let tokens = sample.tokens,
+              let rule = MenuBarTokenThresholdRule.match(tokens: tokens, in: thresholdRules) else {
+            return sample.value
+        }
+        return rule.formattedText(for: sample.value)
+    }
+
+    private func previewColor(for sample: Sample, defaultColor: Color) -> Color {
+        MenuBarTextColorMode.resolvedSwiftUIColor(
+            defaultColor: defaultColor,
+            mode: textColorMode,
+            customHex: customTextHex,
+            sampleTokens: sample.tokens,
+            sampleRemaining: sample.remaining,
+            autoMaxTokensM: autoMaxTokensM,
+            autoStopHexes: autoStopHexes,
+            thresholdRules: thresholdRules
+        )
+    }
+
     @ViewBuilder
     private func gauge(_ sample: Sample, showValue: Bool) -> some View {
         let size: CGFloat = density == .icon ? 16 : 11
@@ -1191,13 +1599,7 @@ struct MenuBarStylePreview: View {
               : MenuBarArtwork.gauge(remaining: Double(sample.value), color: sample.kind.nsColor,
                                      window: sample.kind.window, size: size))
         if showValue {
-            Text(sample.value).foregroundStyle(
-                MenuBarTextColorMode.resolvedSwiftUIColor(
-                    defaultColor: Theme.tSecondary,
-                    mode: textColorMode,
-                    customHex: customTextHex
-                )
-            )
+            Text(previewText(for: sample)).foregroundStyle(previewColor(for: sample, defaultColor: Theme.tSecondary))
         }
     }
 
@@ -1208,13 +1610,7 @@ struct MenuBarStylePreview: View {
             } else {
                 Circle().fill(sample.kind.themeColor).frame(width: 5, height: 5)
             }
-            Text(sample.value).foregroundStyle(
-                MenuBarTextColorMode.resolvedSwiftUIColor(
-                    defaultColor: Theme.tSecondary,
-                    mode: textColorMode,
-                    customHex: customTextHex
-                )
-            )
+            Text(previewText(for: sample)).foregroundStyle(previewColor(for: sample, defaultColor: Theme.tSecondary))
         }
     }
 
@@ -1229,12 +1625,6 @@ struct MenuBarStylePreview: View {
                 return sample.kind.themeColor
             }
         }()
-        Text(sample.value).foregroundStyle(
-            MenuBarTextColorMode.resolvedSwiftUIColor(
-                defaultColor: baseColor,
-                mode: textColorMode,
-                customHex: customTextHex
-            )
-        )
+        Text(previewText(for: sample)).foregroundStyle(previewColor(for: sample, defaultColor: baseColor))
     }
 }

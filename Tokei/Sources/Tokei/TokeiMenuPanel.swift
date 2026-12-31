@@ -257,7 +257,7 @@ final class TokeiMenuPanel: NSPanel {
                       height: contentSize.height.rounded(.up))
     }
 
-    func show(anchoredTo button: NSStatusBarButton, contentSize: CGSize) {
+    func show(anchoredTo button: NSStatusBarButton, contentSize: CGSize, makeKey shouldMakeKey: Bool = true) {
         guard let buttonWindow = button.window, let screen = buttonWindow.screen else { return }
         let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         anchorScreenFrame = screen.frame
@@ -275,7 +275,9 @@ final class TokeiMenuPanel: NSPanel {
             alphaValue = 1
         }
         orderFrontRegardless()
-        makeKey()
+        if shouldMakeKey {
+            makeKey()
+        }
         if animateOpen {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.14
