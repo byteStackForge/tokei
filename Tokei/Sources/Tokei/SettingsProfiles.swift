@@ -306,7 +306,7 @@ enum TokeiSettingsCatalog {
         settings: [String: TokeiSettingsValue],
         profileName: String? = nil,
         appName: String = "Tokei Pulse",
-        appVersion: String = "1.0.9"
+        appVersion: String = "1.0.10"
     ) throws -> Data {
         let document = TokeiSettingsExportDocument(
             schemaVersion: TokeiSettingsExportDocument.currentSchemaVersion,

@@ -5685,15 +5685,15 @@ struct PanelView: View {
                     }
 
                     HStack(spacing: 8) {
-                        settingsActionButton(icon: "square.and.arrow.up", title: L("导出…")) {
-                            exportCurrentSettingsProfile()
-                        }
                         settingsActionButton(icon: "plus.rectangle.on.rectangle", title: L("保存当前配置…")) {
                             pendingImportSettings = nil
                             profileRenamingID = nil
                             profileSaveDraftName = profileStore.suggestedNewProfileName()
                             profileSaveDraftOpen.toggle()
                             if scrollable && mode == .settings { layout.requestRefit() }
+                        }
+                        settingsActionButton(icon: "square.and.arrow.up", title: L("导出…")) {
+                            exportCurrentSettingsProfile()
                         }
                         settingsActionButton(icon: "square.and.arrow.down", title: L("导入…")) {
                             startImportSettingsProfile(profileStore: profileStore)
