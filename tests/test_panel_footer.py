@@ -71,13 +71,14 @@ class PanelFooterLayoutTests(unittest.TestCase):
         footer_start = self.panel.index("var footer: some View")
         footer = self.panel[footer_start:self.panel.index("private func copyUsageImage", footer_start)]
         self.assertIn("updateDialogPresented = true\n                            updater.checkForUpdate(userInitiated: true)", footer)
-        self.assertIn("updateDialogPresented = true\n                            updater.performUpdate()", footer)
+        self.assertIn("case .available(let tag, _, _):\n                        Button {\n                            updateDialogPresented = true", footer)
 
         for state in (".idle", ".checking", ".upToDate", ".available", ".downloading", ".installing", ".failed"):
             self.assertIn(f"case {state}", self.update_dialog)
         self.assertIn("@State private var lastNonIdleState: Updater.State?", self.update_dialog)
         self.assertIn(".onChange(of: updater.state)", self.update_dialog)
-        self.assertIn('L("点击“升级”后下载并安装")', self.update_dialog)
+        self.assertIn('L("选择有可用更新的平台后点击升级（默认优先 Gitee）")', self.update_dialog)
+        self.assertIn("updater.selectChannel(item.channel)", self.update_dialog)
         self.assertIn("updater.cancelDownload()", self.update_dialog)
         self.assertIn("updater.checkForUpdate(userInitiated: true)", self.update_dialog)
         self.assertIn("updater.performUpdate()", self.update_dialog)

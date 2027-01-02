@@ -81,29 +81,42 @@ struct UpdateProgressDialog: View {
                     Text(L("正在检查"))
                         .font(.system(size: Theme.fontSize(13), weight: .medium))
                         .foregroundStyle(Theme.tPrimary)
-                    Text(L("启动时自动检查，GitHub 优先，Gitee 兜底"))
+                    Text(L("正在同时检查 Gitee 镜像（优先）与 GitHub 最新版本"))
                         .font(.system(size: Theme.fontSize(10)))
                         .foregroundStyle(Theme.tTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         case .upToDate:
-            statusView(
-                icon: "checkmark.circle.fill",
-                tint: .green,
-                title: L("已是最新版本"),
-                detail: L("当前版本 %@", Updater.releaseTag)
-            )
+            VStack(alignment: .leading, spacing: 10) {
+                statusView(
+                    icon: "checkmark.circle.fill",
+                    tint: .green,
+                    title: L("已是最新版本"),
+                    detail: L("当前版本 %@", Updater.releaseTag)
+                )
+                if !updater.channelStatuses.isEmpty {
+                    channelSummaryBox
+                }
+            }
         case .available(let tag, _, _):
-            statusView(
-                icon: "arrow.down.circle.fill",
-                tint: Theme.codex,
-                title: L("升级到 %@", tag),
-                detail: L("点击“升级”后下载并安装")
-            )
+            VStack(alignment: .leading, spacing: 10) {
+                statusView(
+                    icon: "arrow.down.circle.fill",
+                    tint: Theme.codex,
+                    title: L("发现新版本 %@", tag),
+                    detail: L("选择有可用更新的平台后点击升级（默认优先 Gitee）")
+                )
+                if !updater.channelStatuses.isEmpty {
+                    channelSelector
+                }
+            }
         case .downloading(let progress):
             VStack(alignment: .leading, spacing: 10) {
-                Label(L("下载中 %@%%", Int(progress * 100)), systemImage: "arrow.down.circle.fill")
+                Label(
+                    L("正在从 %@ 下载… %@%%", updater.selectedChannel.displayName, Int(progress * 100)),
+                    systemImage: "arrow.down.circle.fill"
+                )
                     .font(.system(size: Theme.fontSize(13), weight: .medium))
                     .foregroundStyle(Theme.tPrimary)
                 ProgressView(value: min(max(progress, 0), 1))
@@ -154,7 +167,7 @@ struct UpdateProgressDialog: View {
                 .keyboardShortcut(.defaultAction)
         case .available(let tag, _, _):
             Button(isAutomaticReminder ? L("稍后") : L("关闭")) { dismissDialog() }
-            Button(L("升级到 %@", tag)) {
+            Button(L("立即更新 (%@)", tag)) {
                 updater.performUpdate()
             }
             .keyboardShortcut(.defaultAction)
@@ -194,6 +207,102 @@ struct UpdateProgressDialog: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var channelSelector: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(updater.channelStatuses) { item in
+                let isSelected = item.hasUpdate && updater.selectedChannel == item.channel
+                Button {
+                    updater.selectChannel(item.channel)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(
+                                item.hasUpdate
+                                    ? (isSelected ? Theme.codex : Theme.tSecondary)
+                                    : Theme.tTertiary.opacity(0.5)
+                            )
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(item.channel.displayName)
+                                    .font(.system(size: Theme.fontSize(11.5), weight: .semibold))
+                                    .foregroundStyle(item.hasUpdate ? Theme.tPrimary : Theme.tSecondary)
+                                if item.channel == .gitee {
+                                    Text(L("优先"))
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(Theme.codex)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(Theme.codex.opacity(0.14)))
+                                }
+                            }
+                            Text(channelStatusSubtitle(item))
+                                .font(.system(size: Theme.fontSize(10)))
+                                .foregroundStyle(item.hasUpdate ? Theme.codex : Theme.tTertiary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        Spacer()
+                        Text(item.hasUpdate ? L("可更新") : L("不可选"))
+                            .font(.system(size: Theme.fontSize(10), weight: .medium))
+                            .foregroundStyle(item.hasUpdate ? Theme.codex : Theme.tTertiary)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isSelected ? Theme.codex.opacity(0.11) : Color.primary.opacity(0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                isSelected ? Theme.codex.opacity(0.65) : Color.primary.opacity(0.08),
+                                lineWidth: isSelected ? 1 : 0.5
+                            )
+                    )
+                    .opacity(item.hasUpdate ? 1.0 : 0.6)
+                }
+                .buttonStyle(.plain)
+                .disabled(!item.hasUpdate)
+            }
+        }
+    }
+
+    private var channelSummaryBox: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(updater.channelStatuses) { item in
+                HStack(spacing: 8) {
+                    Text(item.channel.displayName)
+                        .font(.system(size: Theme.fontSize(10.5), weight: .medium))
+                        .foregroundStyle(Theme.tPrimary)
+                    Spacer()
+                    Text(channelStatusSubtitle(item))
+                        .font(.system(size: Theme.fontSize(10)))
+                        .foregroundStyle(Theme.tTertiary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
+    private func channelStatusSubtitle(_ item: Updater.ChannelCheckStatus) -> String {
+        if item.hasUpdate, let tag = item.latestTag {
+            return L("发现新版本 %@", tag)
+        }
+        if let tag = item.latestTag, item.errorMessage == nil {
+            return L("已是最新（%@）", tag)
+        }
+        if let err = item.errorMessage, !err.isEmpty {
+            return L("暂无可更新版本（%@）", err)
+        }
+        return L("暂无可更新版本")
     }
 }
 

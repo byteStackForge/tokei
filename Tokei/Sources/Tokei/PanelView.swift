@@ -88,6 +88,7 @@ private struct SessionBadgeAnchorsKey: PreferenceKey {
 
 private struct UpdatePill: View {
     let visible: Bool
+    let onOpenDialog: () -> Void
     @ObservedObject private var updater = Updater.shared
     @State private var updateSpin = false
 
@@ -105,7 +106,7 @@ private struct UpdatePill: View {
     var body: some View {
         switch updater.state {
         case .available(let tag, _, _):
-            Button { updater.performUpdate() } label: {
+            Button { onOpenDialog() } label: {
                 ZStack {
                     // 面板关着时退化成静态圆环。这棵视图树永不释放,
                     // repeatForever 会一直驱动 CoreAnimation 显示周期空烧 CPU。
@@ -173,7 +174,10 @@ private struct UpdatePill: View {
                     .foregroundStyle(Theme.claude)
             }
         case .failed:
-            Button { updater.checkForUpdate(userInitiated: true) } label: {
+            Button {
+                onOpenDialog()
+                updater.checkForUpdate(userInitiated: true)
+            } label: {
                 Image(systemName: "exclamationmark.circle")
                     .font(.system(size: Theme.fontSize(11), weight: .medium))
                     .foregroundStyle(.red)
@@ -954,7 +958,9 @@ struct PanelView: View {
             }
             .buttonStyle(.plain)
             .tip(L("主页"))
-            UpdatePill(visible: store.popoverVisible)
+            UpdatePill(visible: store.popoverVisible) {
+                updateDialogPresented = true
+            }
             if store.syncFailStreak >= 3 {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: Theme.fontSize(11)))
@@ -4273,7 +4279,6 @@ struct PanelView: View {
                     case .available(let tag, _, _):
                         Button {
                             updateDialogPresented = true
-                            updater.performUpdate()
                         } label: {
                             Label(L("升级到 %@", tag), systemImage: "arrow.down.circle")
                         }
@@ -5555,7 +5560,7 @@ struct PanelView: View {
                         .foregroundStyle(Theme.tPrimary)
                     Text(Updater.isLocalBuild
                          ? L("本地验证版不自动检查，可手动检查")
-                         : L("启动时自动检查，GitHub 优先，Gitee 兜底"))
+                         : L("启动时自动检查，Gitee 优先，可选 GitHub"))
                         .font(.system(size: Theme.fontSize(8.5)))
                         .foregroundStyle(Theme.tTertiary)
                 }
@@ -5564,6 +5569,7 @@ struct PanelView: View {
                     switch updater.state {
                     case .idle:
                         settingsActionButton(icon: "arrow.triangle.2.circlepath", title: L("检查更新")) {
+                            updateDialogPresented = true
                             updater.checkForUpdate(userInitiated: true)
                         }
                     case .checking:
@@ -5580,9 +5586,9 @@ struct PanelView: View {
                     case .available(let tag, _, _):
                         VStack(alignment: .trailing, spacing: 4) {
                             settingsActionButton(icon: "arrow.down.circle.fill", title: L("升级到 %@", tag)) {
-                                updater.performUpdate()
+                                updateDialogPresented = true
                             }
-                            Text(L("点击“升级”后下载并安装"))
+                            Text(L("点击后选择更新通道（默认优先 Gitee）"))
                                 .font(.system(size: Theme.fontSize(8)))
                                 .foregroundStyle(Theme.tTertiary)
                         }
@@ -5605,6 +5611,7 @@ struct PanelView: View {
                     case .failed(let message):
                         VStack(alignment: .trailing, spacing: 3) {
                             settingsActionButton(icon: "arrow.clockwise", title: L("重试")) {
+                                updateDialogPresented = true
                                 updater.checkForUpdate(userInitiated: true)
                             }
                             Text(message)
@@ -7106,6 +7113,7 @@ struct PanelView: View {
             switch updater.state {
             case .idle:
                 headerUpdateButton(L("检查更新"), icon: "arrow.triangle.2.circlepath", tint: Theme.tSecondary) {
+                    updateDialogPresented = true
                     updater.checkForUpdate(userInitiated: true)
                 }
                 .tip(Updater.isLocalBuild ? L("本地验证版不自动检查，可手动检查") : L("启动时自动检查，也可在这里手动检查"))
@@ -7122,9 +7130,9 @@ struct PanelView: View {
                     .foregroundStyle(.green)
             case .available(let tag, _, _):
                 headerUpdateButton(L("升级到 %@", tag), icon: "arrow.down.circle.fill", tint: .cyan) {
-                    updater.performUpdate()
+                    updateDialogPresented = true
                 }
-                .tip(L("点击“升级”后下载并安装"))
+                .tip(L("点击后选择更新通道（默认优先 Gitee）"))
             case .downloading(let progress):
                 HStack(spacing: 5) {
                     Text(L("下载中 %@%%", Int(progress * 100)))
@@ -7143,6 +7151,7 @@ struct PanelView: View {
                 .foregroundStyle(Theme.tSecondary)
             case .failed(let message):
                 headerUpdateButton(L("重试"), icon: "exclamationmark.triangle.fill", tint: .orange) {
+                    updateDialogPresented = true
                     updater.checkForUpdate(userInitiated: true)
                 }
                 .tip(message)

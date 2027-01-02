@@ -35,7 +35,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AnnualReviewTests",
-            dependencies: ["Tokei"],
+            dependencies: ["Tokei", "TokeiUpdateSecurity"],
             path: "Tests/AnnualReviewTests"
         )
     ]

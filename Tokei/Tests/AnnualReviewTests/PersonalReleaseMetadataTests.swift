@@ -1,10 +1,11 @@
 import XCTest
 @testable import Tokei
+import TokeiUpdateSecurity
 
 final class PersonalReleaseMetadataTests: XCTestCase {
     func testPersonalIdentityAndIndependentVersion() {
         XCTAssertEqual(AppMetadata.displayName, "Tokei Pulse")
-        XCTAssertEqual(AppMetadata.version, "1.0.10")
+        XCTAssertEqual(AppMetadata.version, "1.0.11")
         XCTAssertEqual(Updater.releaseTag, AppMetadata.version)
         XCTAssertEqual(AppMetadata.syncedUpstreamVersion, "v1.0.69")
         XCTAssertEqual(AppMetadata.githubRepositorySlug, "byteStackForge/tokei")
@@ -13,16 +14,16 @@ final class PersonalReleaseMetadataTests: XCTestCase {
 
     func testReleaseAssetsUseTheSameNameOnBothPlatforms() {
         XCTAssertEqual(
-            AppMetadata.githubDownloadURL(for: "1.0.10")?.absoluteString,
-            "https://github.com/byteStackForge/tokei/releases/download/1.0.10/TokeiPulse-1.0.10.dmg"
+            AppMetadata.githubDownloadURL(for: "1.0.11")?.absoluteString,
+            "https://github.com/byteStackForge/tokei/releases/download/1.0.11/TokeiPulse-1.0.11.dmg"
         )
         XCTAssertEqual(
-            AppMetadata.giteeDownloadURL(for: "1.0.10")?.absoluteString,
-            "https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.10/TokeiPulse-1.0.10.dmg"
+            AppMetadata.giteeDownloadURL(for: "1.0.11")?.absoluteString,
+            "https://gitee.com/Engineer-Shuaishuai/tokei/releases/download/1.0.11/TokeiPulse-1.0.11.dmg"
         )
         XCTAssertEqual(
-            AppMetadata.githubChecksumURL(for: "1.0.10")?.lastPathComponent,
-            "TokeiPulse-1.0.10.dmg.sha256"
+            AppMetadata.githubChecksumURL(for: "1.0.11")?.lastPathComponent,
+            "TokeiPulse-1.0.11.dmg.sha256"
         )
         XCTAssertEqual(AppMetadata.skillURL.host, "raw.githubusercontent.com")
         XCTAssertTrue(AppMetadata.skillURL.path.contains("personal/dev"))
@@ -133,5 +134,37 @@ final class PersonalReleaseMetadataTests: XCTestCase {
 
         updater.cancelDownload()
         XCTAssertEqual(updater.state, .idle)
+    }
+
+    func testPreferredChannelSelectsGiteeFirstAndFallsBackToGitHub() throws {
+        let digest = String(repeating: "a", count: 64)
+        let giteeRelease = try XCTUnwrap(UpdateSecurity.validatedRelease(
+            tag: "1.0.12",
+            downloadURL: try XCTUnwrap(AppMetadata.giteeDownloadURL(for: "1.0.12")),
+            sha256: digest
+        ))
+        let githubRelease = try XCTUnwrap(UpdateSecurity.validatedRelease(
+            tag: "1.0.12",
+            downloadURL: try XCTUnwrap(AppMetadata.githubDownloadURL(for: "1.0.12")),
+            sha256: digest
+        ))
+
+        let bothHaveUpdate = [
+            Updater.ChannelCheckStatus(channel: .gitee, release: giteeRelease, latestTag: "1.0.12", hasUpdate: true, errorMessage: nil),
+            Updater.ChannelCheckStatus(channel: .github, release: githubRelease, latestTag: "1.0.12", hasUpdate: true, errorMessage: nil),
+        ]
+        XCTAssertEqual(Updater.preferredChannel(from: bothHaveUpdate), .gitee)
+
+        let onlyGitHubHasUpdate = [
+            Updater.ChannelCheckStatus(channel: .gitee, release: nil, latestTag: "1.0.11", hasUpdate: false, errorMessage: nil),
+            Updater.ChannelCheckStatus(channel: .github, release: githubRelease, latestTag: "1.0.12", hasUpdate: true, errorMessage: nil),
+        ]
+        XCTAssertEqual(Updater.preferredChannel(from: onlyGitHubHasUpdate), .github)
+
+        let noneHaveUpdate = [
+            Updater.ChannelCheckStatus(channel: .gitee, release: nil, latestTag: "1.0.11", hasUpdate: false, errorMessage: nil),
+            Updater.ChannelCheckStatus(channel: .github, release: nil, latestTag: "1.0.11", hasUpdate: false, errorMessage: nil),
+        ]
+        XCTAssertNil(Updater.preferredChannel(from: noneHaveUpdate))
     }
 }

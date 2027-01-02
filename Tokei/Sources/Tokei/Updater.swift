@@ -3,12 +3,36 @@ import AppKit
 import TokeiUpdateSecurity
 
 final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    enum ReleaseChannel: String, Equatable, CaseIterable, Identifiable {
+        case gitee
+        case github
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .gitee: return L("Gitee 国内镜像")
+            case .github: return "GitHub"
+            }
+        }
+    }
+
+    struct ChannelCheckStatus: Equatable, Identifiable {
+        let channel: ReleaseChannel
+        let release: UpdateRelease?
+        let latestTag: String?
+        let hasUpdate: Bool
+        let errorMessage: String?
+
+        var id: ReleaseChannel { channel }
+    }
+
     enum State: Equatable {
         case idle, checking, upToDate, available(String, URL, String), downloading(Double), installing, failed(String)
         static func == (lhs: State, rhs: State) -> Bool {
             switch (lhs, rhs) {
             case (.idle, .idle), (.checking, .checking), (.upToDate, .upToDate), (.installing, .installing): return true
-            case (.available(let a, _, _), .available(let b, _, _)): return a == b
+            case (.available(let a, let urlA, _), .available(let b, let urlB, _)): return a == b && urlA == urlB
             case (.downloading(let a), .downloading(let b)): return a == b
             case (.failed(let a), .failed(let b)): return a == b
             default: return false
@@ -26,6 +50,8 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let startupAutomaticCheckDelay: TimeInterval = 20
     @Published var state: State = .idle
     @Published private(set) var automaticallyChecksForUpdates: Bool = true
+    @Published private(set) var channelStatuses: [ChannelCheckStatus] = []
+    @Published var selectedChannel: ReleaseChannel = .gitee
 
     private enum MetadataStage {
         case githubWeb, githubAPI, giteeAPI
@@ -40,13 +66,11 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
 
     private var downloadTask: URLSessionDownloadTask?
-    private var checksumTask: URLSessionDataTask?
+    private var checksumTaskIdentifiers = Set<Int>()
     private var expectedSHA256: String?
     private var availableRelease: UpdateRelease?
     private var downloadCandidates: [URL] = []
-    private var checkedReleases: [UpdateRelease] = []
-    private var sawValidMetadata = false
-    private var sawNewerIncompleteRelease = false
+    private var activeCheckGeneration = 0
     private(set) var lastCheckUserInitiated = false
     private var automaticChecksStarted = false
     private var startupAutomaticCheckWorkItem: DispatchWorkItem?
@@ -205,6 +229,31 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         }
     }
 
+    static func preferredChannel(from statuses: [ChannelCheckStatus]) -> ReleaseChannel? {
+        if statuses.first(where: { $0.channel == .gitee })?.hasUpdate == true {
+            return .gitee
+        }
+        if statuses.first(where: { $0.channel == .github })?.hasUpdate == true {
+            return .github
+        }
+        return nil
+    }
+
+    func status(for channel: ReleaseChannel) -> ChannelCheckStatus? {
+        channelStatuses.first(where: { $0.channel == channel })
+    }
+
+    func selectChannel(_ channel: ReleaseChannel) {
+        guard let target = status(for: channel),
+              target.hasUpdate,
+              let release = target.release else { return }
+        selectedChannel = channel
+        availableRelease = release
+        if case .available = state {
+            state = .available(release.tag, release.downloadURL, release.sha256)
+        }
+    }
+
     /// 自动检查（启动、定时）跳过本地验证包：它可能含有尚未发布的修复，不能被线上旧代码悄悄替换。
     /// 用户在设置里手动点「检查更新」时照常检查；查到新版也要再点一次「升级」才会安装。
     func checkForUpdate(userInitiated: Bool = false) {
@@ -217,115 +266,187 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         state = .checking
         availableRelease = nil
         downloadCandidates = []
-        checkedReleases = []
-        sawValidMetadata = false
-        sawNewerIncompleteRelease = false
-        tryCheck(stage: .githubWeb)
+        channelStatuses = []
+        selectedChannel = .gitee
+        activeCheckGeneration += 1
+        let generation = activeCheckGeneration
+
+        let group = DispatchGroup()
+        var giteeStatus: ChannelCheckStatus?
+        var githubStatus: ChannelCheckStatus?
+
+        group.enter()
+        probeGiteeChannel { status in
+            giteeStatus = status
+            group.leave()
+        }
+
+        group.enter()
+        probeGitHubChannel { status in
+            githubStatus = status
+            group.leave()
+        }
+
+        group.notify(queue: .main) { [weak self] in
+            guard let self, self.activeCheckGeneration == generation else { return }
+            let statuses = [
+                giteeStatus ?? ChannelCheckStatus(channel: .gitee, release: nil, latestTag: nil, hasUpdate: false, errorMessage: L("网络不可用")),
+                githubStatus ?? ChannelCheckStatus(channel: .github, release: nil, latestTag: nil, hasUpdate: false, errorMessage: L("网络不可用")),
+            ]
+            self.finishDualChannelCheck(statuses: statuses)
+        }
     }
 
-    private func tryCheck(stage: MetadataStage?) {
-        guard let stage else {
-            if let release = UpdateSecurity.newestRelease(
-                in: checkedReleases,
-                newerThan: Self.releaseTag
+    private func finishDualChannelCheck(statuses: [ChannelCheckStatus]) {
+        channelStatuses = statuses
+        if let preferred = Self.preferredChannel(from: statuses),
+           let activeStatus = statuses.first(where: { $0.channel == preferred }),
+           let release = activeStatus.release {
+            selectedChannel = preferred
+            availableRelease = release
+            state = .available(release.tag, release.downloadURL, release.sha256)
+            if !lastCheckUserInitiated {
+                defaults.set(Date(), forKey: Self.lastAutomaticCheckDefaultsKey)
+            }
+            if Self.shouldPresentAutomaticReminder(
+                for: release.tag,
+                skippedVersion: Self.skippedReleaseVersion(in: defaults),
+                userInitiated: lastCheckUserInitiated,
+                isLocalBuild: Self.isLocalBuild,
+                enabled: automaticallyChecksForUpdates
             ) {
-                availableRelease = release
-                state = .available(release.tag, release.downloadURL, release.sha256)
-                if !lastCheckUserInitiated {
-                    defaults.set(Date(), forKey: Self.lastAutomaticCheckDefaultsKey)
+                if isFullScreenActive() {
+                    didPostponeAutomaticReminderForFullScreen = true
+                } else {
+                    onAutomaticUpdateAvailable?(release)
                 }
-                if Self.shouldPresentAutomaticReminder(
-                    for: release.tag,
-                    skippedVersion: Self.skippedReleaseVersion(in: defaults),
-                    userInitiated: lastCheckUserInitiated,
-                    isLocalBuild: Self.isLocalBuild,
-                    enabled: automaticallyChecksForUpdates
-                ) {
-                    if isFullScreenActive() {
-                        didPostponeAutomaticReminderForFullScreen = true
-                    } else {
-                        onAutomaticUpdateAvailable?(release)
-                    }
-                }
-            } else if sawNewerIncompleteRelease {
-                setTransientState(.failed(L("更新信息不完整")), delay: 5)
-            } else if sawValidMetadata {
-                if !lastCheckUserInitiated {
-                    defaults.set(Date(), forKey: Self.lastAutomaticCheckDefaultsKey)
-                }
-                setTransientState(.upToDate, delay: 3)
-            } else {
-                setTransientState(.failed(L("网络不可用")), delay: 5)
             }
             return
         }
-        let apiURL = stage.url
+
+        if statuses.contains(where: { $0.latestTag != nil && $0.errorMessage == nil }) {
+            if !lastCheckUserInitiated {
+                defaults.set(Date(), forKey: Self.lastAutomaticCheckDefaultsKey)
+            }
+            setTransientState(.upToDate, delay: 3)
+            return
+        }
+
+        if statuses.contains(where: { $0.latestTag != nil && $0.errorMessage != nil }) {
+            setTransientState(.failed(L("更新信息不完整")), delay: 5)
+            return
+        }
+
+        setTransientState(.failed(L("网络不可用")), delay: 5)
+    }
+
+    private func probeGiteeChannel(completion: @escaping (ChannelCheckStatus) -> Void) {
+        let apiURL = MetadataStage.giteeAPI.url
         guard UpdateSecurity.isAllowedMetadataURL(apiURL) else {
-            tryCheck(stage: nextStage(after: stage))
+            completion(ChannelCheckStatus(channel: .gitee, release: nil, latestTag: nil, hasUpdate: false, errorMessage: L("地址无效")))
             return
         }
         var req = URLRequest(url: apiURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        req.setValue(stage == .githubAPI ? "application/vnd.github+json" : "application/json",
-                     forHTTPHeaderField: "Accept")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(AppMetadata.displayName, forHTTPHeaderField: "User-Agent")
-        session.dataTask(with: req) { [weak self] data, response, _ in
+        session.dataTask(with: req) { [weak self] data, response, error in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self else { return }
                 guard let http = response as? HTTPURLResponse,
                       (200..<400).contains(http.statusCode),
                       let responseURL = http.url,
-                      UpdateSecurity.isAllowedMetadataURL(responseURL) else {
-                    self.tryCheck(stage: self.nextStage(after: stage))
-                    return
-                }
-
-                if stage == .githubWeb {
-                    guard let tag = UpdateSecurity.releaseTag(fromResolvedLatestURL: responseURL) else {
-                        self.tryCheck(stage: .githubAPI)
-                        return
-                    }
-                    self.sawValidMetadata = true
-                    self.resolveRelease(tag: tag, json: nil, stage: stage) { resolved in
-                        self.tryCheck(stage: resolved ? .giteeAPI : .githubAPI)
-                    }
-                    return
-                }
-
-                guard let data,
+                      UpdateSecurity.isAllowedMetadataURL(responseURL),
+                      let data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tag = UpdateSecurity.releaseTag(from: json) else {
-                    self.tryCheck(stage: self.nextStage(after: stage))
+                    let msg = (response as? HTTPURLResponse).map { "HTTP \($0.statusCode)" }
+                        ?? error?.localizedDescription
+                        ?? L("网络不可用")
+                    completion(ChannelCheckStatus(channel: .gitee, release: nil, latestTag: nil, hasUpdate: false, errorMessage: msg))
                     return
                 }
-                self.sawValidMetadata = true
-                self.resolveRelease(tag: tag, json: json, stage: stage) { _ in
-                    self.tryCheck(stage: self.nextStage(after: stage))
-                }
+                self.resolveChannelRelease(channel: .gitee, tag: tag, json: json, stage: .giteeAPI, completion: completion)
             }
         }.resume()
     }
 
-    private func nextStage(after stage: MetadataStage) -> MetadataStage? {
-        switch stage {
-        case .githubWeb: return .githubAPI
-        case .githubAPI: return .giteeAPI
-        case .giteeAPI: return nil
+    private func probeGitHubChannel(completion: @escaping (ChannelCheckStatus) -> Void) {
+        let webURL = MetadataStage.githubWeb.url
+        guard UpdateSecurity.isAllowedMetadataURL(webURL) else {
+            probeGitHubAPI(completion: completion)
+            return
         }
+        var req = URLRequest(url: webURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        req.setValue(AppMetadata.displayName, forHTTPHeaderField: "User-Agent")
+        session.dataTask(with: req) { [weak self] _, response, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let http = response as? HTTPURLResponse,
+                   (200..<400).contains(http.statusCode),
+                   let responseURL = http.url,
+                   UpdateSecurity.isAllowedMetadataURL(responseURL),
+                   let tag = UpdateSecurity.releaseTag(fromResolvedLatestURL: responseURL) {
+                    self.resolveChannelRelease(channel: .github, tag: tag, json: nil, stage: .githubWeb) { status in
+                        if status.hasUpdate || (status.latestTag != nil && status.errorMessage == nil) {
+                            completion(status)
+                        } else {
+                            self.probeGitHubAPI(completion: completion)
+                        }
+                    }
+                    return
+                }
+                if error is URLError {
+                    completion(ChannelCheckStatus(channel: .github, release: nil, latestTag: nil, hasUpdate: false, errorMessage: error?.localizedDescription ?? L("网络不可用")))
+                    return
+                }
+                self.probeGitHubAPI(completion: completion)
+            }
+        }.resume()
     }
 
-    private func resolveRelease(
+    private func probeGitHubAPI(completion: @escaping (ChannelCheckStatus) -> Void) {
+        let apiURL = MetadataStage.githubAPI.url
+        guard UpdateSecurity.isAllowedMetadataURL(apiURL) else {
+            completion(ChannelCheckStatus(channel: .github, release: nil, latestTag: nil, hasUpdate: false, errorMessage: L("地址无效")))
+            return
+        }
+        var req = URLRequest(url: apiURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue(AppMetadata.displayName, forHTTPHeaderField: "User-Agent")
+        session.dataTask(with: req) { [weak self] data, response, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let http = response as? HTTPURLResponse,
+                      (200..<400).contains(http.statusCode),
+                      let responseURL = http.url,
+                      UpdateSecurity.isAllowedMetadataURL(responseURL),
+                      let data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let tag = UpdateSecurity.releaseTag(from: json) else {
+                    let msg = (response as? HTTPURLResponse).map { "HTTP \($0.statusCode)" }
+                        ?? error?.localizedDescription
+                        ?? L("网络不可用")
+                    completion(ChannelCheckStatus(channel: .github, release: nil, latestTag: nil, hasUpdate: false, errorMessage: msg))
+                    return
+                }
+                self.resolveChannelRelease(channel: .github, tag: tag, json: json, stage: .githubAPI, completion: completion)
+            }
+        }.resume()
+    }
+
+    private func resolveChannelRelease(
+        channel: ReleaseChannel,
         tag: String,
         json: [String: Any]?,
         stage: MetadataStage,
-        completion: @escaping (Bool) -> Void
+        completion: @escaping (ChannelCheckStatus) -> Void
     ) {
         guard UpdateSecurity.isNewerVersion(tag, than: Self.releaseTag) else {
-            completion(true)
+            completion(ChannelCheckStatus(channel: channel, release: nil, latestTag: tag, hasUpdate: false, errorMessage: nil))
             return
         }
         if let json, let release = UpdateSecurity.validatedRelease(from: json) {
-            checkedReleases.append(release)
-            completion(true)
+            completion(ChannelCheckStatus(channel: channel, release: release, latestTag: tag, hasUpdate: true, errorMessage: nil))
             return
         }
 
@@ -342,8 +463,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         }
         guard let downloadURL, let checksumURL,
               UpdateSecurity.isAllowedDownloadSourceURL(checksumURL) else {
-            sawNewerIncompleteRelease = true
-            completion(false)
+            completion(ChannelCheckStatus(channel: channel, release: nil, latestTag: tag, hasUpdate: false, errorMessage: L("缺少可安装附件")))
             return
         }
 
@@ -353,10 +473,13 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
             timeoutInterval: 10
         )
         request.setValue(AppMetadata.displayName, forHTTPHeaderField: "User-Agent")
-        checksumTask = session.dataTask(with: request) { [weak self] data, response, _ in
+        var createdTask: URLSessionDataTask?
+        createdTask = session.dataTask(with: request) { [weak self] data, response, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.checksumTask = nil
+                if let id = createdTask?.taskIdentifier {
+                    self.checksumTaskIdentifiers.remove(id)
+                }
                 guard let http = response as? HTTPURLResponse,
                       (200..<300).contains(http.statusCode),
                       let responseURL = http.url,
@@ -369,15 +492,16 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
                           downloadURL: downloadURL,
                           sha256: digest
                       ) else {
-                    self.sawNewerIncompleteRelease = true
-                    completion(false)
+                    completion(ChannelCheckStatus(channel: channel, release: nil, latestTag: tag, hasUpdate: false, errorMessage: L("缺少校验信息")))
                     return
                 }
-                self.checkedReleases.append(release)
-                completion(true)
+                completion(ChannelCheckStatus(channel: channel, release: release, latestTag: tag, hasUpdate: true, errorMessage: nil))
             }
         }
-        checksumTask?.resume()
+        if let task = createdTask {
+            checksumTaskIdentifiers.insert(task.taskIdentifier)
+            task.resume()
+        }
     }
 
     private func setTransientState(_ nextState: State, delay: TimeInterval) {
@@ -403,11 +527,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
         }
         lastCheckUserInitiated = true
         expectedSHA256 = sha256
-        downloadCandidates = UpdateSecurity.mirroredDownloadURLs(
-            for: release,
-            githubRepository: AppMetadata.githubRepositorySlug,
-            giteeRepository: AppMetadata.giteeRepositorySlug
-        )
+        downloadCandidates = [release.downloadURL]
         state = .downloading(0)
         startNextDownload()
     }
@@ -507,7 +627,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate {
             return
         }
         let isDownload = task.taskIdentifier == downloadTask?.taskIdentifier
-        let isChecksum = task.taskIdentifier == checksumTask?.taskIdentifier
+        let isChecksum = checksumTaskIdentifiers.contains(task.taskIdentifier)
         let isAllowed = isDownload || isChecksum
             ? UpdateSecurity.isAllowedDownloadResponseURL(redirectURL)
             : UpdateSecurity.isAllowedMetadataURL(redirectURL)
